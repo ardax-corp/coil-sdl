@@ -51,6 +51,37 @@ fn env_int(string key, int fallback) -> int {
     };
 }
 
+fn parse_nonneg(string s) -> int {
+    let bs = to_bytes(s);
+    if bs.len() == 0 {
+        return 0 - 1;
+    }
+    let n = 0;
+    let i = 0;
+    while i < bs.len() {
+        let c = bs[i] as int;
+        if c < 48 || c > 57 {
+            return 0 - 1;
+        }
+        n = n * 10 + (c - 48);
+        i = i + 1;
+    }
+    return n;
+}
+
+fn env_nonneg(string key, int fallback) -> int {
+    return match var(key) {
+        Result::Ok(s) => {
+            let n = parse_nonneg(s);
+            if n < 0 {
+                return fallback;
+            }
+            return n;
+        },
+        Result::Err(_) => fallback,
+    };
+}
+
 fn is_ci() -> bool {
     return match var("CI") {
         Result::Ok(_) => true,
@@ -122,11 +153,31 @@ fn report_fps(Window win, int frames, int avg_ms, int last_ms) {
     };
 }
 
-fn fill_mandel(Vec<byte> px, int w, int h, int frame) {
-    let zoom = 1.0 + (frame as float) * (1.0 / 100.0);
+fn view_step(int frames, int hold) -> int {
+    if hold <= 0 {
+        return 0;
+    }
+    return frames / hold;
+}
+
+fn should_fill(bool have, int frames, int every, int view, int last_view) -> bool {
+    if !have {
+        return true;
+    }
+    if every <= 0 {
+        return false;
+    }
+    if frames % every != 0 {
+        return false;
+    }
+    return view != last_view;
+}
+
+fn fill_mandel(Vec<byte> px, int w, int h, int view) {
+    let zoom = 1.0 + (view as float) * (1.0 / 100.0);
     let span_x = 3.4 / zoom;
     let span_y = 2.4 / zoom;
-    let cx0 = -0.55 + (frame as float) * (1.0 / 1000.0);
+    let cx0 = -0.55 + (view as float) * (1.0 / 1000.0);
     let cy0 = 0.0;
     let y = 0;
     while y < h {
@@ -198,6 +249,8 @@ fn main() {
     if seconds > 0 {
         max_ms = seconds * 1000;
     }
+    let every = env_nonneg("COIL_SDL_MANDEL_EVERY", 1);
+    let hold = env_nonneg("COIL_SDL_MANDEL_HOLD", 2);
 
     let win = must_win(create("coil-sdl mandelbrot", w, h));
     must_unit(win.set_vsync(false));
@@ -210,14 +263,17 @@ fn main() {
         i = i + 1;
     }
 
-    log_line(format("mandelbrot win=%ix%i blit=%ix%i frames=%i vsync=off\n", w, h, bw, bh, max_frames));
+    log_line(format("mandelbrot win=%ix%i blit=%ix%i frames=%i vsync=off every=%i hold=%i\n", w, h, bw, bh, max_frames, every, hold));
 
     let t0_ns = mono_nanos();
     let t0_ms = ticks_ms();
     let last_ms = t0_ms;
     let last_report_ms = t0_ms;
     let frames = 0;
+    let fills = 0;
     let last_dt_ms = 0;
+    let have_px = false;
+    let last_view = 0 - 1;
     while frames < max_frames {
         if drain_quit(win) {
             break;
@@ -226,7 +282,13 @@ fn main() {
         if now_ms - t0_ms >= max_ms {
             break;
         }
-        fill_mandel(px, bw, bh, frames);
+        let view = view_step(frames, hold);
+        if should_fill(have_px, frames, every, view, last_view) {
+            fill_mandel(px, bw, bh, view);
+            last_view = view;
+            have_px = true;
+            fills = fills + 1;
+        }
         must_unit(win.present_rgba(px, bw, bh));
         now_ms = ticks_ms();
         last_dt_ms = now_ms - last_ms;
@@ -247,7 +309,7 @@ fn main() {
         }
     }
     report_fps(win, frames, elapsed_ms, last_dt_ms);
-    log_line(format("elapsed_ms=%i ticks_ms=%i\n", elapsed_ms, ticks_ms()));
+    log_line(format("elapsed_ms=%i ticks_ms=%i fills=%i\n", elapsed_ms, ticks_ms(), fills));
 
     win.drop();
     quit();
