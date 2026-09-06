@@ -68,7 +68,37 @@ Run the demos (real window locally; dummy when `CI=true`):
 
 ```bash
 coil --allow-dload sdl examples/clear_loop.hy
+```
+
+### Mandelbrot blit (screen recording)
+
+Coil computes Mandelbrot into `Vec<byte>` RGBA and blits with `present_rgba`. Default **640×480 window**, **160×120 blit** (SDL scales it), **180 frames** or **8s** (whichever first), vsync off. Mild zoom/center drift. Quit with the window close button, **Esc**, or **Q**.
+
+The blit is smaller than the window on purpose: `present_rgba` uploads one pixel per FFI call, so a 1:1 640×480 buffer is a slideshow. 160×120 stays in a usable FPS range for a recording.
+
+FPS uses `clock::mono_nanos` (avg + last-frame). Printed to stdout about once a second and at exit; the window title updates with average FPS.
+
+```bash
 coil --allow-dload sdl examples/mandelbrot.hy
+# from this repo checkout, also pass the native search path:
+coil --allow-dload sdl --ffi-search-path native examples/mandelbrot.hy
+```
+
+Headless / CI uses dummy video and a short run (`96×64` window + blit, 8 frames) when `CI=true`. `make test` does not need a display.
+
+| Env | Role |
+|-----|------|
+| `COIL_SDL_WIDTH` / `COIL_SDL_HEIGHT` | Window size (default 640×480; 96×64 under `CI`) |
+| `COIL_SDL_BUF_WIDTH` / `COIL_SDL_BUF_HEIGHT` | Mandelbrot / `present_rgba` size (default 160×120; 96×64 under `CI`) |
+| `COIL_SDL_FRAMES` | Max frames (default 180; 8 under `CI`) |
+| `COIL_SDL_SECONDS` | Override the wall-time cap (default 8s local / 2s under `CI`) |
+| `CI=true` | `use_dummy()` + short defaults |
+
+Example recording knobs:
+
+```bash
+COIL_SDL_WIDTH=640 COIL_SDL_HEIGHT=480 COIL_SDL_FRAMES=240 \
+  coil --allow-dload sdl --ffi-search-path native examples/mandelbrot.hy
 ```
 
 ## API pointers
@@ -83,8 +113,9 @@ coil --allow-dload sdl examples/mandelbrot.hy
 | `window.present_rgba` | upload RGBA + fullscreen blit |
 | `window.vulkan_ext_count` / `vulkan_ext_at` | `SDL_Vulkan_GetInstanceExtensions` |
 | `window.vulkan_create_surface` | `SDL_Vulkan_CreateSurface` → `VkSurfaceKHR` as `int` |
+| `window.set_title` | `SDL_SetWindowTitle` |
 | `window.set_vsync` | present interval when supported |
-| `ticks_ms` | `SDL_GetTicks` (`clock` is also fine for dt) |
+| `ticks_ms` | `SDL_GetTicks` (`clock::mono_nanos` preferred for FPS) |
 
 See [docs/api.md](docs/api.md) and [docs/consume.md](docs/consume.md).
 
