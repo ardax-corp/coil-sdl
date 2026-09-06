@@ -1,4 +1,4 @@
-// Userland SDL2 present/blit — FFI shim over native/libsdl.
+// Userland SDL2 present/blit + thin Vulkan WSI — FFI shim over native/libsdl.
 
 extern "sdl" {
     fn coil_sdl_init() -> int;
@@ -7,15 +7,20 @@ extern "sdl" {
     fn coil_sdl_video_driver() -> string;
     fn coil_sdl_last_error() -> string;
     fn coil_sdl_window_new(string title, int w, int h) -> int;
+    fn coil_sdl_window_new_vulkan(string title, int w, int h) -> int;
     fn coil_sdl_window_free(int handle);
     fn coil_sdl_window_width(int handle) -> int;
     fn coil_sdl_window_height(int handle) -> int;
+    fn coil_sdl_window_is_vulkan(int handle) -> int;
     fn coil_sdl_set_vsync(int handle, int enabled) -> int;
     fn coil_sdl_clear(int handle, int r, int g, int b, int a) -> int;
     fn coil_sdl_present(int handle) -> int;
     fn coil_sdl_rgba_begin(int handle, int w, int h) -> int;
     fn coil_sdl_rgba_push(int handle, int r, int g, int b, int a) -> int;
     fn coil_sdl_rgba_finish(int handle) -> int;
+    fn coil_sdl_vulkan_ext_count(int handle) -> int;
+    fn coil_sdl_vulkan_ext_at(int handle, int index) -> string;
+    fn coil_sdl_vulkan_create_surface(int handle, int vk_instance) -> int;
     fn coil_sdl_poll(int handle) -> int;
     fn coil_sdl_event_code() -> int;
     fn coil_sdl_event_x() -> int;
@@ -30,6 +35,7 @@ enum SdlError {
     Render,
     Invalid,
     Present,
+    Vulkan,
 }
 
 enum Event {
@@ -58,6 +64,9 @@ fn err_from_code(int code) -> SdlError {
     }
     if code == -5 {
         return SdlError::Present;
+    }
+    if code == -6 {
+        return SdlError::Vulkan;
     }
     return SdlError::Invalid;
 }
@@ -102,6 +111,14 @@ fn ticks_ms() -> int {
 
 fn create(string title, int w, int h) -> Result<Window, SdlError> {
     let hnd = coil_sdl_window_new(title, w, h);
+    if hnd == 0 {
+        raise SdlError::Window;
+    }
+    return new Window(hnd);
+}
+
+fn create_vulkan(string title, int w, int h) -> Result<Window, SdlError> {
+    let hnd = coil_sdl_window_new_vulkan(title, w, h);
     if hnd == 0 {
         raise SdlError::Window;
     }
@@ -160,6 +177,17 @@ impl Window {
         return h;
     }
 
+    pub fn is_vulkan() -> Result<bool, SdlError> {
+        if self.handle == 0 {
+            raise SdlError::Invalid;
+        }
+        let flag = coil_sdl_window_is_vulkan(self.handle);
+        if flag < 0 {
+            raise err_from_code(flag);
+        }
+        return flag != 0;
+    }
+
     pub fn set_vsync(bool enabled) -> Result<(), SdlError> {
         if self.handle == 0 {
             raise SdlError::Invalid;
@@ -208,6 +236,39 @@ impl Window {
         }
         check_rc(coil_sdl_rgba_finish(self.handle))?;
         return ();
+    }
+
+    pub fn vulkan_ext_count() -> Result<int, SdlError> {
+        if self.handle == 0 {
+            raise SdlError::Invalid;
+        }
+        let n = coil_sdl_vulkan_ext_count(self.handle);
+        if n < 0 {
+            raise err_from_code(n);
+        }
+        return n;
+    }
+
+    pub fn vulkan_ext_at(int index) -> Result<string, SdlError> {
+        if self.handle == 0 {
+            raise SdlError::Invalid;
+        }
+        let name = coil_sdl_vulkan_ext_at(self.handle, index);
+        if name == "" {
+            raise SdlError::Vulkan;
+        }
+        return name;
+    }
+
+    pub fn vulkan_create_surface(int vk_instance) -> Result<int, SdlError> {
+        if self.handle == 0 {
+            raise SdlError::Invalid;
+        }
+        let surface = coil_sdl_vulkan_create_surface(self.handle, vk_instance);
+        if surface == 0 {
+            raise SdlError::Vulkan;
+        }
+        return surface;
     }
 
     pub fn poll() -> Result<Event, SdlError> {
