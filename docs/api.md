@@ -9,7 +9,7 @@ A real window needs a display. Headless CI uses `SDL_VIDEODRIVER=dummy` (also au
 ## Types
 
 ```coil
-enum SdlError { Init, Window, Render, Invalid, Present }
+enum SdlError { Init, Window, Render, Invalid, Present, Vulkan }
 
 enum Event {
     None,
@@ -35,6 +35,7 @@ Key codes are SDL2 scancodes. Mouse button is the SDL button index.
 | `init()` | `SDL_Init(VIDEO)` (idempotent) |
 | `quit()` | `SDL_Quit` |
 | `create(title, w, h)` | Open a window + renderer |
+| `create_vulkan(title, w, h)` | Open `SDL_WINDOW_VULKAN` (no renderer) |
 | `use_dummy()` | `SDL_VIDEODRIVER=dummy` before `init` |
 | `setenv(key, val)` | `SDL_setenv` |
 | `video_driver()` | Current / requested video driver |
@@ -46,13 +47,21 @@ Key codes are SDL2 scancodes. Mouse button is the SDL button index.
 | Method | Description |
 |--------|-------------|
 | `width` / `height` | Pixel size from create |
+| `is_vulkan()` | `true` if created with `create_vulkan` |
 | `set_vsync(bool)` | Present interval when the backend supports it |
-| `clear(r,g,b,a)` | Clear (components 0–255) |
-| `present()` | Swap / present the current draw |
+| `clear(r,g,b,a)` | Clear (components 0–255); blit windows only |
+| `present()` | Swap / present the current draw; blit windows only |
 | `present_rgba(Vec<byte>, w, h)` | Upload `w×h×4` RGBA and blit fullscreen |
+| `vulkan_ext_count()` | `SDL_Vulkan_GetInstanceExtensions` count |
+| `vulkan_ext_at(i)` | Extension name at index (caller-owned string) |
+| `vulkan_create_surface(vk_instance)` | `VkSurfaceKHR` as an `int` handle |
 | `poll()` | One event: `Quit` / `Key*` / `Mouse*` / `None` |
 
 `present_rgba` is the Mandelbrot-style path. Native packing is RGBA32 via an SDL streaming texture (`SDL_UpdateTexture` + `SDL_RenderCopy`). On a real display the renderer is typically OpenGL/Metal/D3D; dummy CI uses the software renderer.
+
+Vulkan windows do not create an SDL renderer so coil-vulkan can own the swapchain. `clear` / `present` / `present_rgba` return `Render` on those windows. Under the dummy driver, `create_vulkan` usually fails with `Window`.
+
+`vulkan_create_surface` takes a `VkInstance` handle (`int`) from coil-vulkan. The surface is a non-dispatchable `VkSurfaceKHR`; destroy it with `vkDestroySurfaceKHR` from the Vulkan side. This package does not destroy surfaces.
 
 ## Errors
 
@@ -60,12 +69,20 @@ Key codes are SDL2 scancodes. Mouse button is the SDL button index.
 |---------|------|
 | `Init` | `SDL_Init` failed |
 | `Window` | Create failed or size invalid |
-| `Render` | Clear / vsync backend error |
+| `Render` | Clear / vsync backend error, or blit API on a Vulkan window |
 | `Present` | Texture upload / blit failed |
 | `Invalid` | Bad handle, size, or buffer length |
+| `Vulkan` | WSI query / surface create failed, or blit window used as Vulkan |
 
 ## C ABI (FFI)
 
 Declared in `extern "sdl"` inside `sdl.hy` (`coil_sdl_*`). Loading the library needs `--allow-dload sdl` and a `coil.lock` native sha256 pin (see [consume.md](consume.md)).
 
 Coil FFI cannot take packed bytes without C-string NULs. `present_rgba` walks `Vec<byte>` and uploads through `coil_sdl_rgba_push`. The C ABI also has `coil_sdl_present_rgba(int64_t *pixels, n, w, h)` for native callers.
+
+Vulkan WSI C ABI:
+
+- `coil_sdl_window_new_vulkan`
+- `coil_sdl_window_is_vulkan`
+- `coil_sdl_vulkan_ext_count` / `coil_sdl_vulkan_ext_at` (malloc'd name; free from C)
+- `coil_sdl_vulkan_create_surface(win, vk_instance)` → `VkSurfaceKHR` as `int64_t`, or `0`

@@ -1,4 +1,4 @@
-use sdl::{Window, SdlError, Event, init, quit, create, use_dummy, last_error, video_driver, ticks_ms};
+use sdl::{Window, SdlError, Event, init, quit, create, create_vulkan, use_dummy, last_error, video_driver, ticks_ms};
 
 fn must_win(Result r) -> Window {
     return match r {
@@ -64,6 +64,16 @@ fn expect_invalid_event(Result r) {
         Result::Err(e) => match e {
             SdlError::Invalid => {},
             default => panic "expected Invalid",
+        },
+    };
+}
+
+fn expect_vulkan_int(Result r) {
+    match r {
+        Result::Ok(_) => panic "expected Vulkan",
+        Result::Err(e) => match e {
+            SdlError::Vulkan => {},
+            default => panic "expected Vulkan",
         },
     };
 }
@@ -138,5 +148,37 @@ test("wrong rgba length is Invalid") {
     px.push(1 as byte);
     expect_invalid_unit(win.present_rgba(px, 4, 4));
     win.drop();
+    quit();
+}
+
+test("blit window is not vulkan") {
+    must_unit(use_dummy());
+    must_unit(init());
+    let win = must_win(create("not-vk", 16, 16));
+    match win.is_vulkan() {
+        Result::Ok(v) => assert(v == false)?,
+        Result::Err(_) => panic "is_vulkan",
+    };
+    expect_vulkan_int(win.vulkan_ext_count());
+    win.drop();
+    quit();
+}
+
+test("dummy vulkan create is Window or ok") {
+    must_unit(use_dummy());
+    must_unit(init());
+    match create_vulkan("vk", 32, 24) {
+        Result::Ok(win) => {
+            match win.is_vulkan() {
+                Result::Ok(v) => assert(v == true)?,
+                Result::Err(_) => panic "is_vulkan",
+            };
+            win.drop();
+        },
+        Result::Err(e) => match e {
+            SdlError::Window => {},
+            default => panic "expected Window",
+        },
+    };
     quit();
 }

@@ -33,8 +33,10 @@ int main(void) {
     if (coil_sdl_window_width(win) != 64 || coil_sdl_window_height(win) != 48) {
         fail("window size");
     }
+    if (coil_sdl_window_is_vulkan(win) != 0) {
+        fail("blit window should not be vulkan");
+    }
     if (coil_sdl_set_vsync(win, 0) != 0) {
-        /* dummy may ignore vsync; only fail on invalid handle */
         char *err = coil_sdl_last_error();
         if (err && strstr(err, "invalid")) {
             free(err);
@@ -90,6 +92,40 @@ int main(void) {
     }
     if (coil_sdl_present_rgba(win, NULL, 0, 8, 8) != COIL_SDL_ERR_INVALID) {
         fail("present_rgba null");
+    }
+    if (coil_sdl_vulkan_ext_count(win) != COIL_SDL_ERR_VULKAN) {
+        fail("ext_count on blit window");
+    }
+    if (coil_sdl_vulkan_create_surface(win, 1) != 0) {
+        fail("surface on blit window");
+    }
+
+    int64_t vwin = coil_sdl_window_new_vulkan("coil-sdl vk", 64, 48);
+    if (!vwin) {
+        char *err = coil_sdl_last_error();
+        printf("vulkan window skipped: %s\n", err ? err : "");
+        free(err);
+    } else {
+        if (coil_sdl_window_is_vulkan(vwin) != 1) {
+            fail("vulkan flag");
+        }
+        int64_t n = coil_sdl_vulkan_ext_count(vwin);
+        if (n < 0) {
+            fail("vulkan_ext_count");
+        }
+        printf("vulkan_exts=%lld\n", (long long)n);
+        for (int64_t i = 0; i < n; i++) {
+            char *name = coil_sdl_vulkan_ext_at(vwin, i);
+            if (!name) {
+                fail("vulkan_ext_at");
+            }
+            printf("  ext %lld %s\n", (long long)i, name);
+            free(name);
+        }
+        if (coil_sdl_clear(vwin, 0, 0, 0, 255) != COIL_SDL_ERR_RENDER) {
+            fail("vulkan clear should have no renderer");
+        }
+        coil_sdl_window_free(vwin);
     }
 
     coil_sdl_window_free(win);
