@@ -4,7 +4,7 @@ Module: `use sdl::{…};` (package name `sdl` from `coil.toml`).
 
 SDL2 window + renderer texture blit lives in this package's `native/` tree. It is not a coil-lang HostInvoke and not a full OpenGL/Vulkan API.
 
-A real window needs a display. Headless CI uses `SDL_VIDEODRIVER=dummy` (also auto-selected when `CI` is set, or when Linux has no `DISPLAY` / `WAYLAND_DISPLAY`). Dummy still exercises create / clear / present / RGBA upload. `make examples-ci` runs `examples/clear_loop.hy` and `examples/mandelbrot.hy` under those same short-run defaults.
+A real window needs a display. Headless CI uses `SDL_VIDEODRIVER=dummy` (also auto-selected when `CI` is set, or when Linux has no `DISPLAY` / `WAYLAND_DISPLAY`). Dummy still exercises create / clear / present / RGBA upload. `make examples-ci` runs `examples/clear_loop.hy` and `examples/mandelbrot.hy` under those same short-run defaults. The Mandelbrot demo skips CPU refill when zoom/center is unchanged (`COIL_SDL_MANDEL_HOLD` / `COIL_SDL_MANDEL_EVERY`) and still presents every frame.
 
 ## Types
 
