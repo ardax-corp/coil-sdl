@@ -455,26 +455,20 @@ int64_t coil_sdl_present(int64_t handle) {
 }
 
 int64_t coil_sdl_present_rgba(int64_t handle, const int64_t *pixels, int64_t n, int64_t w, int64_t h) {
-    CoilSdlWindow *win = as_win(handle);
-    if (!win) {
-        return COIL_SDL_ERR_INVALID;
-    }
     size_t need = 0;
     if (!pixels || !rgba_need(w, h, &need) || n < (int64_t)need) {
         set_err("invalid rgba buffer");
         return COIL_SDL_ERR_INVALID;
     }
-    uint8_t *packed = (uint8_t *)malloc(need);
-    if (!packed) {
-        set_err("oom");
-        return COIL_SDL_ERR_PRESENT;
+    int64_t rc = coil_sdl_rgba_begin(handle, w, h);
+    if (rc != COIL_SDL_OK) {
+        return rc;
     }
-    for (size_t i = 0; i < need; i++) {
-        packed[i] = (uint8_t)clamp_u8(pixels[i]);
+    rc = coil_sdl_rgba_push_n(handle, pixels, (int64_t)need);
+    if (rc != COIL_SDL_OK) {
+        return rc;
     }
-    int rc = blit_rgba(win, packed, (int)w, (int)h);
-    free(packed);
-    return rc;
+    return coil_sdl_rgba_finish(handle);
 }
 
 int64_t coil_sdl_rgba_begin(int64_t handle, int64_t w, int64_t h) {
@@ -508,7 +502,7 @@ int64_t coil_sdl_rgba_push(int64_t handle, int64_t r, int64_t g, int64_t b, int6
         set_err("rgba not begun");
         return COIL_SDL_ERR_INVALID;
     }
-    if (win->stage_len + 4 > win->stage_cap) {
+    if (win->stage_len + 4 > (size_t)win->tex_w * (size_t)win->tex_h * 4u) {
         set_err("rgba overflow");
         return COIL_SDL_ERR_INVALID;
     }
@@ -516,6 +510,26 @@ int64_t coil_sdl_rgba_push(int64_t handle, int64_t r, int64_t g, int64_t b, int6
     win->stage[win->stage_len++] = (uint8_t)clamp_u8(g);
     win->stage[win->stage_len++] = (uint8_t)clamp_u8(b);
     win->stage[win->stage_len++] = (uint8_t)clamp_u8(a);
+    return COIL_SDL_OK;
+}
+
+int64_t coil_sdl_rgba_push_n(int64_t handle, const int64_t *channels, int64_t n) {
+    CoilSdlWindow *win = as_win(handle);
+    if (!win || !win->stage) {
+        set_err("rgba not begun");
+        return COIL_SDL_ERR_INVALID;
+    }
+    if (!channels || n < 0) {
+        set_err("invalid rgba buffer");
+        return COIL_SDL_ERR_INVALID;
+    }
+    if (win->stage_len + (size_t)n > (size_t)win->tex_w * (size_t)win->tex_h * 4u) {
+        set_err("rgba overflow");
+        return COIL_SDL_ERR_INVALID;
+    }
+    for (int64_t i = 0; i < n; i++) {
+        win->stage[win->stage_len++] = (uint8_t)clamp_u8(channels[i]);
+    }
     return COIL_SDL_OK;
 }
 
