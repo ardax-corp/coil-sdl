@@ -91,6 +91,7 @@ test("dummy init creates and presents") {
     let ev = must_event(win.poll());
     match ev {
         Event::None => {},
+        Event::Other => {},
         Event::Quit => {},
         default => {},
     };

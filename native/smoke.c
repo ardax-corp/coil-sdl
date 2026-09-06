@@ -96,6 +96,9 @@ int main(void) {
     if (coil_sdl_present_rgba(win, NULL, 0, 8, 8) != COIL_SDL_ERR_INVALID) {
         fail("present_rgba null");
     }
+    if (coil_sdl_present_rgba(win, pixels, 8 * 8 * 4, 20000, 8) != COIL_SDL_ERR_INVALID) {
+        fail("present_rgba oversized");
+    }
     if (coil_sdl_vulkan_ext_count(win) != COIL_SDL_ERR_VULKAN) {
         fail("ext_count on blit window");
     }

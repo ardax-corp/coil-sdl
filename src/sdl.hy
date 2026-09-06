@@ -47,6 +47,7 @@ enum Event {
     MouseMove(int, int),
     MouseDown(int, int, int),
     MouseUp(int, int, int),
+    Other,
 }
 
 class Window {
@@ -144,6 +145,9 @@ fn event_from_kind(int kind) -> Event {
     }
     if kind == 6 {
         return Event::MouseUp(coil_sdl_event_x(), coil_sdl_event_y(), coil_sdl_event_button());
+    }
+    if kind == 7 {
+        return Event::Other;
     }
     return Event::None;
 }

@@ -18,6 +18,7 @@
 #define COIL_SDL_EV_MOUSE_MOVE 4
 #define COIL_SDL_EV_MOUSE_DOWN 5
 #define COIL_SDL_EV_MOUSE_UP 6
+#define COIL_SDL_EV_OTHER 7
 
 int64_t coil_sdl_init(void);
 void coil_sdl_quit(void);
