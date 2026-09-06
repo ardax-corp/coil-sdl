@@ -84,6 +84,7 @@ test("dummy init creates and presents") {
     let win = must_win(create("coil-sdl test", 32, 24));
     assert(must_int(win.width()) == 32)?;
     assert(must_int(win.height()) == 24)?;
+    must_unit(win.set_title("coil-sdl test fps"));
     must_unit(win.set_vsync(false));
     must_unit(win.clear(10, 20, 30, 255));
     must_unit(win.present());
@@ -132,6 +133,7 @@ test("dropped window is Invalid") {
     must_unit(init());
     let win = must_win(create("drop", 16, 16));
     win.drop();
+    expect_invalid_unit(win.set_title("gone"));
     expect_invalid_unit(win.clear(0, 0, 0, 255));
     expect_invalid_unit(win.present());
     expect_invalid_int(win.width());

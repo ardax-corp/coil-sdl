@@ -32,6 +32,7 @@ int64_t coil_sdl_window_width(int64_t win);
 int64_t coil_sdl_window_height(int64_t win);
 int64_t coil_sdl_window_is_vulkan(int64_t win);
 int64_t coil_sdl_set_vsync(int64_t win, int64_t enabled);
+int64_t coil_sdl_set_title(int64_t win, const char *title);
 int64_t coil_sdl_clear(int64_t win, int64_t r, int64_t g, int64_t b, int64_t a);
 int64_t coil_sdl_present(int64_t win);
 int64_t coil_sdl_present_rgba(int64_t win, const int64_t *pixels, int64_t n, int64_t w, int64_t h);
