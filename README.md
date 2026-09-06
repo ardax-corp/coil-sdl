@@ -1,12 +1,14 @@
 # coil-sdl
 
-SDL2 present/blit for [Coil](https://github.com/ardax-corp/coil-lang). Package-native FFI (`extern "sdl"` + `Window` with `fn drop()`). Not coil-lang HostInvoke. Not Vulkan.
+SDL2 present/blit for [Coil](https://github.com/ardax-corp/coil-lang). Package-native FFI (`extern "sdl"` + `Window` with `fn drop()`). Not coil-lang HostInvoke. Not a full Vulkan API.
 
 v1 is a thin window + event poll + RGBA texture blit (Mandelbrot-on-screen / simple 2D). The native side uses SDL2's renderer (OpenGL/Metal/D3D on a real display, software under the dummy driver).
 
+A separate **Vulkan WSI** path (`create_vulkan`, instance extensions, `VkSurfaceKHR`) lets [coil-vulkan](https://github.com/ardax-corp/coil-vulkan) own instance / device / swapchain without taking the window. Vulkan windows have no SDL renderer; `clear` / `present` / `present_rgba` stay on the blit path.
+
 ## Status
 
-v1 — init, window, poll (`Quit` / keys / mouse), clear/present, `present_rgba`.
+v1 — init, window, poll (`Quit` / keys / mouse), clear/present, `present_rgba`, plus thin Vulkan WSI hooks.
 
 ## Requirements
 
@@ -14,6 +16,7 @@ v1 — init, window, poll (`Quit` / keys / mouse), clear/present, `present_rgba`
 - libffi (for coil FFI)
 - A C11 toolchain (`cc`)
 - **SDL2** development files (`libsdl2-dev`, `brew install sdl2`, or MSYS2 `mingw-w64-x86_64-SDL2`)
+- For `create_vulkan`: SDL2 built with Vulkan, plus a Vulkan-capable video driver (not `dummy`)
 
 ## Display requirement
 
@@ -25,7 +28,7 @@ Headless / CI:
 - `coil_sdl_init` also selects dummy when `CI` is set, or on Linux with no `DISPLAY`/`WAYLAND_DISPLAY`.
 - Call `sdl.use_dummy()` before `init()` to force it from Coil.
 
-Dummy still creates a window handle and exercises clear / present / RGBA upload. It does not show pixels.
+Dummy still creates a blit window handle and exercises clear / present / RGBA upload. It does not show pixels. `create_vulkan` typically fails under dummy (smoke prints `vulkan window skipped`).
 
 ## Quick start
 
@@ -50,6 +53,17 @@ RGBA blit (`w×h×4` bytes):
 win.present_rgba(pixels, w, h)?;
 ```
 
+Vulkan WSI (consumed by coil-vulkan):
+
+```coil
+use sdl::{init, create_vulkan};
+
+init()?;
+let win = create_vulkan("vk", 640, 480)?;
+let n = win.vulkan_ext_count()?;
+let surface = win.vulkan_create_surface(vk_instance)?;
+```
+
 Run the demos (real window locally; dummy when `CI=true`):
 
 ```bash
@@ -62,10 +76,13 @@ coil --allow-dload sdl examples/mandelbrot.hy
 | Coil | Role |
 |------|------|
 | `init` / `quit` | SDL video |
-| `create(title, w, h)` | `Window` |
+| `create(title, w, h)` | blit `Window` + renderer |
+| `create_vulkan(title, w, h)` | `SDL_WINDOW_VULKAN` (no renderer) |
 | `window.poll()` | `Event` (`Quit`, `Key*`, `Mouse*`, `None`) |
-| `window.clear` / `present` | clear + swap |
+| `window.clear` / `present` | clear + swap (blit path) |
 | `window.present_rgba` | upload RGBA + fullscreen blit |
+| `window.vulkan_ext_count` / `vulkan_ext_at` | `SDL_Vulkan_GetInstanceExtensions` |
+| `window.vulkan_create_surface` | `SDL_Vulkan_CreateSurface` → `VkSurfaceKHR` as `int` |
 | `window.set_vsync` | present interval when supported |
 | `ticks_ms` | `SDL_GetTicks` (`clock` is also fine for dt) |
 

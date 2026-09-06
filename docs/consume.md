@@ -44,6 +44,8 @@ Run the consumer with `--allow-dload sdl`. The lock still needs a native sha256 
 
 Visible windows need a display server. In CI or when `DISPLAY` is unset on Linux, the native layer selects the dummy video driver. Force it with `use_dummy()` before `init()`, or `SDL_VIDEODRIVER=dummy`.
 
+[coil-vulkan](https://github.com/ardax-corp/coil-vulkan) should call `create_vulkan` and the `vulkan_*` methods (or the matching C ABI) so this package keeps the window while Vulkan owns the instance and swapchain.
+
 ## Git dep and coil.lock
 
 `{ git }` is the parseable form. `version` and `rev` are optional schema, stored only. They are not a resolved tag. Do not run `spool add`. There is no public spool CLI.
@@ -85,7 +87,7 @@ The compiler does not read `coil.lock` for module discovery. Check out that `rev
 
 ## Lifecycle
 
-- Call `init()` once (or let `create` init).
+- Call `init()` once (or let `create` / `create_vulkan` init).
 - Prefer `let win = create(...)?;` so `Window` is dropped on failure paths.
-- `Window.drop` destroys the SDL window, renderer, and texture.
+- `Window.drop` destroys the SDL window, renderer, and texture. It does **not** destroy a `VkSurfaceKHR` created via `vulkan_create_surface`.
 - Call `quit()` when finished with SDL.
