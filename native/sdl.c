@@ -2,6 +2,7 @@
 #include "sdl.h"
 
 #include <SDL.h>
+#include <SDL_vulkan.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +21,9 @@ typedef struct {
     int w;
     int h;
     int vsync;
+    int vulkan;
+    unsigned int vk_ext_count;
+    char **vk_exts;
 } CoilSdlWindow;
 
 static char g_err[COIL_SDL_ERR_BUF];
@@ -69,6 +73,64 @@ static CoilSdlWindow *as_win(int64_t handle) {
     return (CoilSdlWindow *)(uintptr_t)handle;
 }
 
+static void free_vk_exts(CoilSdlWindow *w) {
+    if (!w || !w->vk_exts) {
+        return;
+    }
+    for (unsigned int i = 0; i < w->vk_ext_count; i++) {
+        free(w->vk_exts[i]);
+    }
+    free(w->vk_exts);
+    w->vk_exts = NULL;
+    w->vk_ext_count = 0;
+}
+
+static int cache_vk_exts(CoilSdlWindow *w) {
+    if (w->vk_exts) {
+        return COIL_SDL_OK;
+    }
+    unsigned int count = 0;
+    if (!SDL_Vulkan_GetInstanceExtensions(w->win, &count, NULL)) {
+        set_err_sdl("Vulkan_GetInstanceExtensions");
+        return COIL_SDL_ERR_VULKAN;
+    }
+    const char **names = NULL;
+    if (count > 0) {
+        names = (const char **)calloc(count, sizeof(char *));
+        if (!names) {
+            set_err("oom");
+            return COIL_SDL_ERR_VULKAN;
+        }
+    }
+    if (!SDL_Vulkan_GetInstanceExtensions(w->win, &count, names)) {
+        set_err_sdl("Vulkan_GetInstanceExtensions");
+        free(names);
+        return COIL_SDL_ERR_VULKAN;
+    }
+    w->vk_exts = (char **)calloc(count ? count : 1, sizeof(char *));
+    if (!w->vk_exts) {
+        set_err("oom");
+        free(names);
+        return COIL_SDL_ERR_VULKAN;
+    }
+    for (unsigned int i = 0; i < count; i++) {
+        const char *src = names[i] ? names[i] : "";
+        size_t n = strlen(src);
+        w->vk_exts[i] = (char *)malloc(n + 1);
+        if (!w->vk_exts[i]) {
+            w->vk_ext_count = i;
+            free_vk_exts(w);
+            free(names);
+            set_err("oom");
+            return COIL_SDL_ERR_VULKAN;
+        }
+        memcpy(w->vk_exts[i], src, n + 1);
+    }
+    w->vk_ext_count = count;
+    free(names);
+    return COIL_SDL_OK;
+}
+
 static void maybe_dummy(void) {
     if (getenv("SDL_VIDEODRIVER") && getenv("SDL_VIDEODRIVER")[0]) {
         return;
@@ -86,6 +148,10 @@ static void maybe_dummy(void) {
 }
 
 static int ensure_texture(CoilSdlWindow *w, int tw, int th) {
+    if (!w->ren) {
+        set_err("vulkan window has no renderer");
+        return COIL_SDL_ERR_RENDER;
+    }
     if (tw <= 0 || th <= 0) {
         set_err("invalid texture size");
         return COIL_SDL_ERR_INVALID;
@@ -191,7 +257,7 @@ char *coil_sdl_last_error(void) {
     return out;
 }
 
-int64_t coil_sdl_window_new(const char *title, int64_t w, int64_t h) {
+static int64_t window_new_common(const char *title, int64_t w, int64_t h, uint32_t flags, int vulkan) {
     if (!g_inited) {
         int64_t rc = coil_sdl_init();
         if (rc != COIL_SDL_OK) {
@@ -211,32 +277,43 @@ int64_t coil_sdl_window_new(const char *title, int64_t w, int64_t h) {
     win->w = (int)w;
     win->h = (int)h;
     win->vsync = 1;
+    win->vulkan = vulkan ? 1 : 0;
     win->win = SDL_CreateWindow(
         t,
         SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,
         win->w,
         win->h,
-        SDL_WINDOW_SHOWN
+        flags
     );
     if (!win->win) {
         set_err_sdl("CreateWindow");
         free(win);
         return 0;
     }
-    uint32_t flags = SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC;
-    win->ren = SDL_CreateRenderer(win->win, -1, flags);
-    if (!win->ren) {
-        win->ren = SDL_CreateRenderer(win->win, -1, SDL_RENDERER_SOFTWARE);
-    }
-    if (!win->ren) {
-        set_err_sdl("CreateRenderer");
-        SDL_DestroyWindow(win->win);
-        free(win);
-        return 0;
+    if (!vulkan) {
+        uint32_t rflags = SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC;
+        win->ren = SDL_CreateRenderer(win->win, -1, rflags);
+        if (!win->ren) {
+            win->ren = SDL_CreateRenderer(win->win, -1, SDL_RENDERER_SOFTWARE);
+        }
+        if (!win->ren) {
+            set_err_sdl("CreateRenderer");
+            SDL_DestroyWindow(win->win);
+            free(win);
+            return 0;
+        }
     }
     set_err("");
     return (int64_t)(uintptr_t)win;
+}
+
+int64_t coil_sdl_window_new(const char *title, int64_t w, int64_t h) {
+    return window_new_common(title, w, h, SDL_WINDOW_SHOWN, 0);
+}
+
+int64_t coil_sdl_window_new_vulkan(const char *title, int64_t w, int64_t h) {
+    return window_new_common(title, w, h, SDL_WINDOW_VULKAN | SDL_WINDOW_SHOWN, 1);
 }
 
 void coil_sdl_window_free(int64_t handle) {
@@ -244,6 +321,7 @@ void coil_sdl_window_free(int64_t handle) {
     if (!w) {
         return;
     }
+    free_vk_exts(w);
     if (w->tex) {
         SDL_DestroyTexture(w->tex);
     }
@@ -273,12 +351,24 @@ int64_t coil_sdl_window_height(int64_t handle) {
     return w->h;
 }
 
+int64_t coil_sdl_window_is_vulkan(int64_t handle) {
+    CoilSdlWindow *w = as_win(handle);
+    if (!w) {
+        return COIL_SDL_ERR_INVALID;
+    }
+    return w->vulkan ? 1 : 0;
+}
+
 int64_t coil_sdl_set_vsync(int64_t handle, int64_t enabled) {
     CoilSdlWindow *w = as_win(handle);
     if (!w) {
         return COIL_SDL_ERR_INVALID;
     }
     w->vsync = enabled ? 1 : 0;
+    if (!w->ren) {
+        set_err("");
+        return COIL_SDL_OK;
+    }
 #if SDL_VERSION_ATLEAST(2, 0, 18)
     if (SDL_RenderSetVSync(w->ren, w->vsync) != 0) {
         set_err_sdl("RenderSetVSync");
@@ -286,7 +376,6 @@ int64_t coil_sdl_set_vsync(int64_t handle, int64_t enabled) {
     }
 #else
     if (SDL_GL_SetSwapInterval(w->vsync) != 0) {
-        /* software / dummy may not have a GL context */
         set_err("");
     }
 #endif
@@ -297,6 +386,10 @@ int64_t coil_sdl_clear(int64_t handle, int64_t r, int64_t g, int64_t b, int64_t 
     CoilSdlWindow *w = as_win(handle);
     if (!w) {
         return COIL_SDL_ERR_INVALID;
+    }
+    if (!w->ren) {
+        set_err("vulkan window has no renderer");
+        return COIL_SDL_ERR_RENDER;
     }
     if (SDL_SetRenderDrawColor(w->ren, (Uint8)clamp_u8(r), (Uint8)clamp_u8(g), (Uint8)clamp_u8(b), (Uint8)clamp_u8(a)) != 0) {
         set_err_sdl("SetRenderDrawColor");
@@ -313,6 +406,10 @@ int64_t coil_sdl_present(int64_t handle) {
     CoilSdlWindow *w = as_win(handle);
     if (!w) {
         return COIL_SDL_ERR_INVALID;
+    }
+    if (!w->ren) {
+        set_err("vulkan window has no renderer");
+        return COIL_SDL_ERR_RENDER;
     }
     SDL_RenderPresent(w->ren);
     return COIL_SDL_OK;
@@ -395,6 +492,66 @@ int64_t coil_sdl_rgba_finish(int64_t handle) {
         return COIL_SDL_ERR_INVALID;
     }
     return blit_rgba(win, win->stage, win->tex_w, win->tex_h);
+}
+
+int64_t coil_sdl_vulkan_ext_count(int64_t handle) {
+    CoilSdlWindow *w = as_win(handle);
+    if (!w) {
+        return COIL_SDL_ERR_INVALID;
+    }
+    if (!w->vulkan) {
+        set_err("window is not vulkan");
+        return COIL_SDL_ERR_VULKAN;
+    }
+    int rc = cache_vk_exts(w);
+    if (rc != COIL_SDL_OK) {
+        return rc;
+    }
+    return (int64_t)w->vk_ext_count;
+}
+
+char *coil_sdl_vulkan_ext_at(int64_t handle, int64_t index) {
+    CoilSdlWindow *w = as_win(handle);
+    if (!w || !w->vulkan) {
+        set_err(w ? "window is not vulkan" : "invalid window");
+        return NULL;
+    }
+    if (cache_vk_exts(w) != COIL_SDL_OK) {
+        return NULL;
+    }
+    if (index < 0 || (unsigned int)index >= w->vk_ext_count) {
+        set_err("vulkan ext index");
+        return NULL;
+    }
+    const char *src = w->vk_exts[index];
+    char *out = (char *)malloc(strlen(src) + 1);
+    if (!out) {
+        return NULL;
+    }
+    memcpy(out, src, strlen(src) + 1);
+    return out;
+}
+
+int64_t coil_sdl_vulkan_create_surface(int64_t handle, int64_t vk_instance) {
+    CoilSdlWindow *w = as_win(handle);
+    if (!w) {
+        return 0;
+    }
+    if (!w->vulkan) {
+        set_err("window is not vulkan");
+        return 0;
+    }
+    if (vk_instance == 0) {
+        set_err("invalid vk instance");
+        return 0;
+    }
+    VkSurfaceKHR surface = (VkSurfaceKHR)0;
+    if (!SDL_Vulkan_CreateSurface(w->win, (VkInstance)(uintptr_t)(uint64_t)vk_instance, &surface)) {
+        set_err_sdl("Vulkan_CreateSurface");
+        return 0;
+    }
+    set_err("");
+    return (int64_t)(uint64_t)surface;
 }
 
 int64_t coil_sdl_poll(int64_t handle) {
