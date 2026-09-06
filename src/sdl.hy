@@ -1,0 +1,232 @@
+// Userland SDL2 present/blit — FFI shim over native/libsdl.
+
+extern "sdl" {
+    fn coil_sdl_init() -> int;
+    fn coil_sdl_quit();
+    fn coil_sdl_setenv(string key, string val) -> int;
+    fn coil_sdl_video_driver() -> string;
+    fn coil_sdl_last_error() -> string;
+    fn coil_sdl_window_new(string title, int w, int h) -> int;
+    fn coil_sdl_window_free(int handle);
+    fn coil_sdl_window_width(int handle) -> int;
+    fn coil_sdl_window_height(int handle) -> int;
+    fn coil_sdl_set_vsync(int handle, int enabled) -> int;
+    fn coil_sdl_clear(int handle, int r, int g, int b, int a) -> int;
+    fn coil_sdl_present(int handle) -> int;
+    fn coil_sdl_present_rgba(int handle, ptr pixels, int n, int w, int h) -> int;
+    fn coil_sdl_rgba_begin(int handle, int w, int h) -> int;
+    fn coil_sdl_rgba_push(int handle, int r, int g, int b, int a) -> int;
+    fn coil_sdl_rgba_finish(int handle) -> int;
+    fn coil_sdl_poll(int handle) -> int;
+    fn coil_sdl_event_code() -> int;
+    fn coil_sdl_event_x() -> int;
+    fn coil_sdl_event_y() -> int;
+    fn coil_sdl_event_button() -> int;
+    fn coil_sdl_ticks_ms() -> int;
+}
+
+enum SdlError {
+    Init,
+    Window,
+    Render,
+    Invalid,
+    Present,
+}
+
+enum Event {
+    None,
+    Quit,
+    KeyDown(int),
+    KeyUp(int),
+    MouseMove(int, int),
+    MouseDown(int, int, int),
+    MouseUp(int, int, int),
+}
+
+class Window {
+    pub handle: int,
+}
+
+fn err_from_code(int code) -> SdlError {
+    if code == -1 {
+        return SdlError::Init;
+    }
+    if code == -2 {
+        return SdlError::Window;
+    }
+    if code == -3 {
+        return SdlError::Render;
+    }
+    if code == -5 {
+        return SdlError::Present;
+    }
+    return SdlError::Invalid;
+}
+
+fn check_rc(int rc) -> Result<(), SdlError> {
+    if rc < 0 {
+        raise err_from_code(rc);
+    }
+    return ();
+}
+
+fn last_error() -> string {
+    return coil_sdl_last_error();
+}
+
+fn video_driver() -> string {
+    return coil_sdl_video_driver();
+}
+
+fn setenv(string key, string val) -> Result<(), SdlError> {
+    check_rc(coil_sdl_setenv(key, val))?;
+    return ();
+}
+
+fn use_dummy() -> Result<(), SdlError> {
+    return setenv("SDL_VIDEODRIVER", "dummy");
+}
+
+fn init() -> Result<(), SdlError> {
+    check_rc(coil_sdl_init())?;
+    return ();
+}
+
+fn quit() {
+    coil_sdl_quit();
+}
+
+fn ticks_ms() -> int {
+    return coil_sdl_ticks_ms();
+}
+
+fn create(string title, int w, int h) -> Result<Window, SdlError> {
+    let hnd = coil_sdl_window_new(title, w, h);
+    if hnd == 0 {
+        raise SdlError::Window;
+    }
+    return new Window(hnd);
+}
+
+fn event_from_kind(int kind) -> Event {
+    if kind == 1 {
+        return Event::Quit;
+    }
+    if kind == 2 {
+        return Event::KeyDown(coil_sdl_event_code());
+    }
+    if kind == 3 {
+        return Event::KeyUp(coil_sdl_event_code());
+    }
+    if kind == 4 {
+        return Event::MouseMove(coil_sdl_event_x(), coil_sdl_event_y());
+    }
+    if kind == 5 {
+        return Event::MouseDown(coil_sdl_event_x(), coil_sdl_event_y(), coil_sdl_event_button());
+    }
+    if kind == 6 {
+        return Event::MouseUp(coil_sdl_event_x(), coil_sdl_event_y(), coil_sdl_event_button());
+    }
+    return Event::None;
+}
+
+impl Window {
+    fn drop() {
+        if self.handle != 0 {
+            coil_sdl_window_free(self.handle);
+            self.handle = 0;
+        }
+    }
+
+    pub fn width() -> Result<int, SdlError> {
+        if self.handle == 0 {
+            raise SdlError::Invalid;
+        }
+        let w = coil_sdl_window_width(self.handle);
+        if w < 0 {
+            raise err_from_code(w);
+        }
+        return w;
+    }
+
+    pub fn height() -> Result<int, SdlError> {
+        if self.handle == 0 {
+            raise SdlError::Invalid;
+        }
+        let h = coil_sdl_window_height(self.handle);
+        if h < 0 {
+            raise err_from_code(h);
+        }
+        return h;
+    }
+
+    pub fn set_vsync(bool enabled) -> Result<(), SdlError> {
+        if self.handle == 0 {
+            raise SdlError::Invalid;
+        }
+        let flag = 0;
+        if enabled {
+            flag = 1;
+        }
+        check_rc(coil_sdl_set_vsync(self.handle, flag))?;
+        return ();
+    }
+
+    pub fn clear(int r, int g, int b, int a) -> Result<(), SdlError> {
+        if self.handle == 0 {
+            raise SdlError::Invalid;
+        }
+        check_rc(coil_sdl_clear(self.handle, r, g, b, a))?;
+        return ();
+    }
+
+    pub fn present() -> Result<(), SdlError> {
+        if self.handle == 0 {
+            raise SdlError::Invalid;
+        }
+        check_rc(coil_sdl_present(self.handle))?;
+        return ();
+    }
+
+    pub fn present_i64([int] pixels, int w, int h) -> Result<(), SdlError> {
+        if self.handle == 0 {
+            raise SdlError::Invalid;
+        }
+        let n = len(pixels);
+        check_rc(coil_sdl_present_rgba(self.handle, pixels, n, w, h))?;
+        return ();
+    }
+
+    pub fn present_rgba(Vec<byte> pixels, int w, int h) -> Result<(), SdlError> {
+        if self.handle == 0 {
+            raise SdlError::Invalid;
+        }
+        let n = pixels.len();
+        if n != w * h * 4 {
+            raise SdlError::Invalid;
+        }
+        check_rc(coil_sdl_rgba_begin(self.handle, w, h))?;
+        let i = 0;
+        while i < n {
+            let r = pixels[i] as int;
+            let g = pixels[i + 1] as int;
+            let b = pixels[i + 2] as int;
+            let a = pixels[i + 3] as int;
+            check_rc(coil_sdl_rgba_push(self.handle, r, g, b, a))?;
+            i = i + 4;
+        }
+        check_rc(coil_sdl_rgba_finish(self.handle))?;
+        return ();
+    }
+
+    pub fn poll() -> Result<Event, SdlError> {
+        if self.handle == 0 {
+            raise SdlError::Invalid;
+        }
+        let kind = coil_sdl_poll(self.handle);
+        if kind < 0 {
+            raise err_from_code(kind);
+        }
+        return event_from_kind(kind);
+    }
+}
