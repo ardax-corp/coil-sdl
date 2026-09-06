@@ -39,6 +39,7 @@ int64_t coil_sdl_present(int64_t win);
 int64_t coil_sdl_present_rgba(int64_t win, const int64_t *pixels, int64_t n, int64_t w, int64_t h);
 int64_t coil_sdl_rgba_begin(int64_t win, int64_t w, int64_t h);
 int64_t coil_sdl_rgba_push(int64_t win, int64_t r, int64_t g, int64_t b, int64_t a);
+int64_t coil_sdl_rgba_push_n(int64_t win, const int64_t *channels, int64_t n);
 int64_t coil_sdl_rgba_finish(int64_t win);
 
 int64_t coil_sdl_vulkan_ext_count(int64_t win);

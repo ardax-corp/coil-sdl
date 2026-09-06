@@ -75,7 +75,7 @@ coil --allow-dload sdl examples/clear_loop.hy
 
 Coil computes Mandelbrot into `Vec<byte>` RGBA and blits with `present_rgba`. Default **640×480 window**, **160×120 blit** (SDL scales it), **180 frames** or **8s** (whichever first), vsync off. Mild zoom/center drift. Quit with the window close button, **Esc**, or **Q**.
 
-The blit is smaller than the window on purpose: `present_rgba` uploads one pixel per FFI call, so a 1:1 640×480 buffer is a slideshow. 160×120 stays in a usable FPS range for a recording.
+Default blit is smaller than the window (160×120 into 640×480) so the Mandelbrot body stays cheap to record. Upload is one FFI call (`rgba_push_n` over `[byte]` / `Vec<byte>`); it is not the old per-pixel `rgba_push` loop.
 
 FPS uses `clock::mono_nanos` (avg + last-frame). Printed to stdout about once a second and at exit; the window title updates with average FPS.
 

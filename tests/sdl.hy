@@ -121,6 +121,24 @@ test("present_rgba sequential path") {
     quit();
 }
 
+test("present_rgba bulk with interior zeros") {
+    must_unit(use_dummy());
+    must_unit(init());
+    let win = must_win(create("rgba-bulk", 4, 2));
+    let px: Vec<byte> = Vec::new();
+    let i = 0;
+    while i < 32 {
+        px.push(0 as byte);
+        i = i + 1;
+    }
+    px[0] = 1 as byte;
+    px[4] = 2 as byte;
+    px[31] = 255 as byte;
+    must_unit(win.present_rgba(px, 4, 2));
+    win.drop();
+    quit();
+}
+
 test("zero size is Window") {
     must_unit(use_dummy());
     must_unit(init());

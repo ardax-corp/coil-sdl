@@ -77,6 +77,29 @@ int main(void) {
         fail("rgba_finish");
     }
 
+    if (coil_sdl_rgba_begin(win, 2, 2) != 0) {
+        fail("rgba_begin bulk");
+    }
+    int64_t bulk[16];
+    for (int i = 0; i < 16; i++) {
+        bulk[i] = (i * 17) & 255;
+    }
+    if (coil_sdl_rgba_push_n(win, bulk, 16) != 0) {
+        fail("rgba_push_n");
+    }
+    if (coil_sdl_rgba_finish(win) != 0) {
+        fail("rgba_finish bulk");
+    }
+    if (coil_sdl_rgba_begin(win, 2, 2) != 0) {
+        fail("rgba_begin overflow");
+    }
+    if (coil_sdl_rgba_push_n(win, bulk, 17) != COIL_SDL_ERR_INVALID) {
+        fail("rgba_push_n overflow");
+    }
+    if (coil_sdl_rgba_push_n(win, NULL, 4) != COIL_SDL_ERR_INVALID) {
+        fail("rgba_push_n null");
+    }
+
     int64_t ev = coil_sdl_poll(win);
     if (ev < 0) {
         fail("poll");

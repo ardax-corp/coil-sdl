@@ -53,7 +53,7 @@ Key codes are SDL2 scancodes. Mouse button is the SDL button index. `Event::None
 | `set_vsync(bool)` | Present interval when the backend supports it |
 | `clear(r,g,b,a)` | Clear (components 0–255); blit windows only |
 | `present()` | Swap / present the current draw; blit windows only |
-| `present_rgba(Vec<byte>, w, h)` | Upload `w×h×4` RGBA and blit fullscreen (same 16384 dim cap as `rgba_begin`) |
+| `present_rgba(Vec<byte>, w, h)` | Upload `w×h×4` RGBA in one `rgba_push_n` and blit fullscreen (same 16384 dim cap as `rgba_begin`) |
 | `vulkan_ext_count()` | `SDL_Vulkan_GetInstanceExtensions` count |
 | `vulkan_ext_at(i)` | Extension name at index (caller-owned string) |
 | `vulkan_create_surface(vk_instance)` | `VkSurfaceKHR` as an `int` handle |
@@ -80,7 +80,7 @@ Vulkan windows do not create an SDL renderer so coil-vulkan can own the swapchai
 
 Declared in `extern "sdl"` inside `sdl.hy` (`coil_sdl_*`). Loading the library needs `--allow-dload sdl` and a `coil.lock` native sha256 pin (see [consume.md](consume.md)).
 
-Coil FFI cannot take packed bytes without C-string NULs. `present_rgba` walks `Vec<byte>` and uploads through `coil_sdl_rgba_push`. The C ABI also has `coil_sdl_present_rgba(int64_t *pixels, n, w, h)` for native callers and `coil_sdl_set_title` for FPS / status text. `coil_sdl_present_rgba` rejects `w`/`h` above 16384 or a `w*h` overflow, same as `coil_sdl_rgba_begin`. `coil_sdl_poll` returns `COIL_SDL_EV_OTHER` (7) for ignored SDL event types; `COIL_SDL_EV_NONE` (0) is an empty queue only.
+Coil FFI strings reject interior NULs (`InteriorNul`), so RGBA cannot go over `string`. Arrays / `Vec<byte>` marshal as `ptr`: the VM copies each element to an `int64_t` scratch buffer. `present_rgba` uploads that buffer in one `coil_sdl_rgba_push_n` after `rgba_begin` (then `rgba_finish`). Per-pixel `coil_sdl_rgba_push` stays for native / compatibility. Native callers can also use `coil_sdl_present_rgba(int64_t *pixels, n, w, h)` (same begin/push_n/finish path). `coil_sdl_set_title` is for FPS / status text. `coil_sdl_present_rgba` rejects `w`/`h` above 16384 or a `w*h` overflow, same as `coil_sdl_rgba_begin`. `coil_sdl_poll` returns `COIL_SDL_EV_OTHER` (7) for ignored SDL event types; `COIL_SDL_EV_NONE` (0) is an empty queue only.
 
 Vulkan WSI C ABI:
 
