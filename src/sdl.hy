@@ -13,6 +13,7 @@ extern "sdl" {
     fn coil_sdl_window_height(int handle) -> int;
     fn coil_sdl_window_is_vulkan(int handle) -> int;
     fn coil_sdl_set_vsync(int handle, int enabled) -> int;
+    fn coil_sdl_set_title(int handle, string title) -> int;
     fn coil_sdl_clear(int handle, int r, int g, int b, int a) -> int;
     fn coil_sdl_present(int handle) -> int;
     fn coil_sdl_rgba_begin(int handle, int w, int h) -> int;
@@ -186,6 +187,14 @@ impl Window {
             raise err_from_code(flag);
         }
         return flag != 0;
+    }
+
+    pub fn set_title(string title) -> Result<(), SdlError> {
+        if self.handle == 0 {
+            raise SdlError::Invalid;
+        }
+        check_rc(coil_sdl_set_title(self.handle, title))?;
+        return ();
     }
 
     pub fn set_vsync(bool enabled) -> Result<(), SdlError> {

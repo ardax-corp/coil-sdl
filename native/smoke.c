@@ -36,6 +36,9 @@ int main(void) {
     if (coil_sdl_window_is_vulkan(win) != 0) {
         fail("blit window should not be vulkan");
     }
+    if (coil_sdl_set_title(win, "coil-sdl smoke fps") != 0) {
+        fail("set_title");
+    }
     if (coil_sdl_set_vsync(win, 0) != 0) {
         char *err = coil_sdl_last_error();
         if (err && strstr(err, "invalid")) {

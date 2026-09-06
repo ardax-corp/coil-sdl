@@ -359,6 +359,16 @@ int64_t coil_sdl_window_is_vulkan(int64_t handle) {
     return w->vulkan ? 1 : 0;
 }
 
+int64_t coil_sdl_set_title(int64_t handle, const char *title) {
+    CoilSdlWindow *w = as_win(handle);
+    if (!w) {
+        return COIL_SDL_ERR_INVALID;
+    }
+    SDL_SetWindowTitle(w->win, title ? title : "");
+    set_err("");
+    return COIL_SDL_OK;
+}
+
 int64_t coil_sdl_set_vsync(int64_t handle, int64_t enabled) {
     CoilSdlWindow *w = as_win(handle);
     if (!w) {

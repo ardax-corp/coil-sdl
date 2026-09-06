@@ -40,7 +40,7 @@ Key codes are SDL2 scancodes. Mouse button is the SDL button index.
 | `setenv(key, val)` | `SDL_setenv` |
 | `video_driver()` | Current / requested video driver |
 | `last_error()` | Last native error string |
-| `ticks_ms()` | `SDL_GetTicks` (frame dt helper) |
+| `ticks_ms()` | `SDL_GetTicks` (`clock::mono_nanos` preferred for FPS) |
 
 `Window`:
 
@@ -48,6 +48,7 @@ Key codes are SDL2 scancodes. Mouse button is the SDL button index.
 |--------|-------------|
 | `width` / `height` | Pixel size from create |
 | `is_vulkan()` | `true` if created with `create_vulkan` |
+| `set_title(string)` | Update the window title |
 | `set_vsync(bool)` | Present interval when the backend supports it |
 | `clear(r,g,b,a)` | Clear (components 0–255); blit windows only |
 | `present()` | Swap / present the current draw; blit windows only |
@@ -78,7 +79,7 @@ Vulkan windows do not create an SDL renderer so coil-vulkan can own the swapchai
 
 Declared in `extern "sdl"` inside `sdl.hy` (`coil_sdl_*`). Loading the library needs `--allow-dload sdl` and a `coil.lock` native sha256 pin (see [consume.md](consume.md)).
 
-Coil FFI cannot take packed bytes without C-string NULs. `present_rgba` walks `Vec<byte>` and uploads through `coil_sdl_rgba_push`. The C ABI also has `coil_sdl_present_rgba(int64_t *pixels, n, w, h)` for native callers.
+Coil FFI cannot take packed bytes without C-string NULs. `present_rgba` walks `Vec<byte>` and uploads through `coil_sdl_rgba_push`. The C ABI also has `coil_sdl_present_rgba(int64_t *pixels, n, w, h)` for native callers and `coil_sdl_set_title` for FPS / status text.
 
 Vulkan WSI C ABI:
 
