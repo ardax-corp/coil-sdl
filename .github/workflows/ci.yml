@@ -88,3 +88,10 @@ jobs:
           COIL: ${{ github.workspace }}/coil-lang/target/debug/coil
           CI: "true"
           SDL_VIDEODRIVER: dummy
+
+      - name: Examples (CI / dummy)
+        run: make examples-ci
+        env:
+          COIL: ${{ github.workspace }}/coil-lang/target/debug/coil
+          CI: "true"
+          SDL_VIDEODRIVER: dummy

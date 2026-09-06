@@ -8,7 +8,7 @@ A separate **Vulkan WSI** path (`create_vulkan`, instance extensions, `VkSurface
 
 ## Status
 
-v1 — init, window, poll (`Quit` / keys / mouse), clear/present, `present_rgba`, plus thin Vulkan WSI hooks.
+v1 — init, window, poll (`Quit` / keys / mouse / `Other` / empty `None`), clear/present, `present_rgba`, plus thin Vulkan WSI hooks.
 
 ## Requirements
 
@@ -24,7 +24,7 @@ A visible window needs a display (X11/Wayland, Cocoa, Win32).
 
 Headless / CI:
 
-- Native smoke and `make test` set `SDL_VIDEODRIVER=dummy`.
+- Native smoke, `make test`, and `make examples-ci` set `SDL_VIDEODRIVER=dummy`.
 - `coil_sdl_init` also selects dummy when `CI` is set, or on Linux with no `DISPLAY`/`WAYLAND_DISPLAY`.
 - Call `sdl.use_dummy()` before `init()` to force it from Coil.
 
@@ -36,6 +36,7 @@ Dummy still creates a blit window handle and exercises clear / present / RGBA up
 make          # native/libsdl.{so,dylib,dll}
 make smoke    # C ABI smoke (dummy driver)
 make test     # coil language harness (needs coil on PATH)
+make examples-ci  # clear_loop + mandelbrot under dummy (needs coil)
 ```
 
 ```coil
@@ -84,7 +85,7 @@ coil --allow-dload sdl examples/mandelbrot.hy
 coil --allow-dload sdl --ffi-search-path native examples/mandelbrot.hy
 ```
 
-Headless / CI uses dummy video and a short run (`96×64` window + blit, 8 frames) when `CI=true`. `make test` does not need a display.
+Headless / CI uses dummy video and a short run (`96×64` window + blit, 8 frames) when `CI=true`. Ubuntu CI runs `make examples-ci` after `make test` so the demos stay green. Neither target needs a display.
 
 | Env | Role |
 |-----|------|
@@ -108,7 +109,7 @@ COIL_SDL_WIDTH=640 COIL_SDL_HEIGHT=480 COIL_SDL_FRAMES=240 \
 | `init` / `quit` | SDL video |
 | `create(title, w, h)` | blit `Window` + renderer |
 | `create_vulkan(title, w, h)` | `SDL_WINDOW_VULKAN` (no renderer) |
-| `window.poll()` | `Event` (`Quit`, `Key*`, `Mouse*`, `None`) |
+| `window.poll()` | `Event` (`Quit`, `Key*`, `Mouse*`, `Other`, `None` = empty) |
 | `window.clear` / `present` | clear + swap (blit path) |
 | `window.present_rgba` | upload RGBA + fullscreen blit |
 | `window.vulkan_ext_count` / `vulkan_ext_at` | `SDL_Vulkan_GetInstanceExtensions` |
