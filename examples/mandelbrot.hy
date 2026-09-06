@@ -78,6 +78,7 @@ fn drain_quit(Window win) -> bool {
                     Event::None => {
                         return false;
                     },
+                    Event::Other => {},
                     default => {},
                 };
             },

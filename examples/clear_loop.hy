@@ -25,6 +25,31 @@ fn is_quit(Event ev) -> bool {
     };
 }
 
+fn drain_quit(Window win) -> bool {
+    let n = 0;
+    while n < 16 {
+        match win.poll() {
+            Result::Ok(ev) => {
+                if is_quit(ev) {
+                    return true;
+                }
+                match ev {
+                    Event::None => {
+                        return false;
+                    },
+                    Event::Other => {},
+                    default => {},
+                };
+            },
+            Result::Err(_) => {
+                return true;
+            },
+        };
+        n = n + 1;
+    }
+    return false;
+}
+
 fn main() {
     match var("CI") {
         Result::Ok(_) => {
@@ -37,16 +62,9 @@ fn main() {
     must_unit(win.set_vsync(false));
     let frames = 0;
     while frames < 8 {
-        match win.poll() {
-            Result::Ok(ev) => {
-                if is_quit(ev) {
-                    break;
-                }
-            },
-            Result::Err(_) => {
-                break;
-            },
-        };
+        if drain_quit(win) {
+            break;
+        }
         let g = (frames * 20) % 256;
         must_unit(win.clear(32, g, 96, 255));
         must_unit(win.present());

@@ -4,7 +4,7 @@ Module: `use sdl::{…};` (package name `sdl` from `coil.toml`).
 
 SDL2 window + renderer texture blit lives in this package's `native/` tree. It is not a coil-lang HostInvoke and not a full OpenGL/Vulkan API.
 
-A real window needs a display. Headless CI uses `SDL_VIDEODRIVER=dummy` (also auto-selected when `CI` is set, or when Linux has no `DISPLAY` / `WAYLAND_DISPLAY`). Dummy still exercises create / clear / present / RGBA upload.
+A real window needs a display. Headless CI uses `SDL_VIDEODRIVER=dummy` (also auto-selected when `CI` is set, or when Linux has no `DISPLAY` / `WAYLAND_DISPLAY`). Dummy still exercises create / clear / present / RGBA upload. `make examples-ci` runs `examples/clear_loop.hy` and `examples/mandelbrot.hy` under those same short-run defaults.
 
 ## Types
 
@@ -19,6 +19,7 @@ enum Event {
     MouseMove(int, int),
     MouseDown(int, int, int),
     MouseUp(int, int, int),
+    Other,
 }
 
 class Window { handle: int }
@@ -26,7 +27,7 @@ class Window { handle: int }
 
 Handles are opaque native pointers cast to `int`. `Window` runs `coil_sdl_window_free` from inherent `fn drop()`.
 
-Key codes are SDL2 scancodes. Mouse button is the SDL button index.
+Key codes are SDL2 scancodes. Mouse button is the SDL button index. `Event::None` means the SDL queue was empty; ignored SDL event types are `Event::Other` so drain loops can keep polling.
 
 ## Functions
 
@@ -46,17 +47,17 @@ Key codes are SDL2 scancodes. Mouse button is the SDL button index.
 
 | Method | Description |
 |--------|-------------|
-| `width` / `height` | Pixel size from create |
+| `width` / `height` | Actual window pixels (`SDL_GetWindowSize`; stored create size if the SDL window is gone) |
 | `is_vulkan()` | `true` if created with `create_vulkan` |
 | `set_title(string)` | Update the window title |
 | `set_vsync(bool)` | Present interval when the backend supports it |
 | `clear(r,g,b,a)` | Clear (components 0–255); blit windows only |
 | `present()` | Swap / present the current draw; blit windows only |
-| `present_rgba(Vec<byte>, w, h)` | Upload `w×h×4` RGBA and blit fullscreen |
+| `present_rgba(Vec<byte>, w, h)` | Upload `w×h×4` RGBA and blit fullscreen (same 16384 dim cap as `rgba_begin`) |
 | `vulkan_ext_count()` | `SDL_Vulkan_GetInstanceExtensions` count |
 | `vulkan_ext_at(i)` | Extension name at index (caller-owned string) |
 | `vulkan_create_surface(vk_instance)` | `VkSurfaceKHR` as an `int` handle |
-| `poll()` | One event: `Quit` / `Key*` / `Mouse*` / `None` |
+| `poll()` | One event: `Quit` / `Key*` / `Mouse*` / `Other` / `None` (`None` = empty queue) |
 
 `present_rgba` is the Mandelbrot-style path. Native packing is RGBA32 via an SDL streaming texture (`SDL_UpdateTexture` + `SDL_RenderCopy`). On a real display the renderer is typically OpenGL/Metal/D3D; dummy CI uses the software renderer.
 
@@ -79,7 +80,7 @@ Vulkan windows do not create an SDL renderer so coil-vulkan can own the swapchai
 
 Declared in `extern "sdl"` inside `sdl.hy` (`coil_sdl_*`). Loading the library needs `--allow-dload sdl` and a `coil.lock` native sha256 pin (see [consume.md](consume.md)).
 
-Coil FFI cannot take packed bytes without C-string NULs. `present_rgba` walks `Vec<byte>` and uploads through `coil_sdl_rgba_push`. The C ABI also has `coil_sdl_present_rgba(int64_t *pixels, n, w, h)` for native callers and `coil_sdl_set_title` for FPS / status text.
+Coil FFI cannot take packed bytes without C-string NULs. `present_rgba` walks `Vec<byte>` and uploads through `coil_sdl_rgba_push`. The C ABI also has `coil_sdl_present_rgba(int64_t *pixels, n, w, h)` for native callers and `coil_sdl_set_title` for FPS / status text. `coil_sdl_present_rgba` rejects `w`/`h` above 16384 or a `w*h` overflow, same as `coil_sdl_rgba_begin`. `coil_sdl_poll` returns `COIL_SDL_EV_OTHER` (7) for ignored SDL event types; `COIL_SDL_EV_NONE` (0) is an empty queue only.
 
 Vulkan WSI C ABI:
 

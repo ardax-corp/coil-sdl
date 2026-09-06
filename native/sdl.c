@@ -3,6 +3,7 @@
 
 #include <SDL.h>
 #include <SDL_vulkan.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,6 +56,8 @@ static void set_err_sdl(const char *prefix) {
     }
 }
 
+#define COIL_SDL_MAX_DIM 16384
+
 static int clamp_u8(int64_t v) {
     if (v < 0) {
         return 0;
@@ -63,6 +66,17 @@ static int clamp_u8(int64_t v) {
         return 255;
     }
     return (int)v;
+}
+
+static int rgba_need(int64_t w, int64_t h, size_t *need) {
+    if (w <= 0 || h <= 0 || w > COIL_SDL_MAX_DIM || h > COIL_SDL_MAX_DIM) {
+        return 0;
+    }
+    if ((size_t)h != 0 && (size_t)w > (SIZE_MAX / 4u) / (size_t)h) {
+        return 0;
+    }
+    *need = (size_t)w * (size_t)h * 4u;
+    return 1;
 }
 
 static CoilSdlWindow *as_win(int64_t handle) {
@@ -335,12 +349,24 @@ void coil_sdl_window_free(int64_t handle) {
     free(w);
 }
 
+static void window_size(CoilSdlWindow *w, int *out_w, int *out_h) {
+    if (w->win) {
+        SDL_GetWindowSize(w->win, out_w, out_h);
+        return;
+    }
+    *out_w = w->w;
+    *out_h = w->h;
+}
+
 int64_t coil_sdl_window_width(int64_t handle) {
     CoilSdlWindow *w = as_win(handle);
     if (!w) {
         return COIL_SDL_ERR_INVALID;
     }
-    return w->w;
+    int wpx = 0;
+    int hpx = 0;
+    window_size(w, &wpx, &hpx);
+    return wpx;
 }
 
 int64_t coil_sdl_window_height(int64_t handle) {
@@ -348,7 +374,10 @@ int64_t coil_sdl_window_height(int64_t handle) {
     if (!w) {
         return COIL_SDL_ERR_INVALID;
     }
-    return w->h;
+    int wpx = 0;
+    int hpx = 0;
+    window_size(w, &wpx, &hpx);
+    return hpx;
 }
 
 int64_t coil_sdl_window_is_vulkan(int64_t handle) {
@@ -430,11 +459,11 @@ int64_t coil_sdl_present_rgba(int64_t handle, const int64_t *pixels, int64_t n, 
     if (!win) {
         return COIL_SDL_ERR_INVALID;
     }
-    if (!pixels || w <= 0 || h <= 0 || n < w * h * 4) {
+    size_t need = 0;
+    if (!pixels || !rgba_need(w, h, &need) || n < (int64_t)need) {
         set_err("invalid rgba buffer");
         return COIL_SDL_ERR_INVALID;
     }
-    size_t need = (size_t)w * (size_t)h * 4u;
     uint8_t *packed = (uint8_t *)malloc(need);
     if (!packed) {
         set_err("oom");
@@ -453,11 +482,11 @@ int64_t coil_sdl_rgba_begin(int64_t handle, int64_t w, int64_t h) {
     if (!win) {
         return COIL_SDL_ERR_INVALID;
     }
-    if (w <= 0 || h <= 0 || w > 16384 || h > 16384) {
+    size_t need = 0;
+    if (!rgba_need(w, h, &need)) {
         set_err("invalid rgba size");
         return COIL_SDL_ERR_INVALID;
     }
-    size_t need = (size_t)w * (size_t)h * 4u;
     if (win->stage_cap < need) {
         uint8_t *next = (uint8_t *)realloc(win->stage, need);
         if (!next) {
@@ -601,7 +630,7 @@ int64_t coil_sdl_poll(int64_t handle) {
         g_ev_button = ev.button.button;
         return COIL_SDL_EV_MOUSE_UP;
     default:
-        return COIL_SDL_EV_NONE;
+        return COIL_SDL_EV_OTHER;
     }
 }
 
