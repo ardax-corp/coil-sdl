@@ -50,7 +50,6 @@ Key codes are SDL2 scancodes. Mouse button is the SDL button index.
 | `clear(r,g,b,a)` | Clear (components 0–255) |
 | `present()` | Swap / present the current draw |
 | `present_rgba(Vec<byte>, w, h)` | Upload `w×h×4` RGBA and blit fullscreen |
-| `present_i64([int], w, h)` | Same blit from Coil `[int]` (`ptr` FFI) |
 | `poll()` | One event: `Quit` / `Key*` / `Mouse*` / `None` |
 
 `present_rgba` is the Mandelbrot-style path. Native packing is RGBA32 via an SDL streaming texture (`SDL_UpdateTexture` + `SDL_RenderCopy`). On a real display the renderer is typically OpenGL/Metal/D3D; dummy CI uses the software renderer.
@@ -69,4 +68,4 @@ Key codes are SDL2 scancodes. Mouse button is the SDL button index.
 
 Declared in `extern "sdl"` inside `sdl.hy` (`coil_sdl_*`). Loading the library needs `--allow-dload sdl` and a `coil.lock` native sha256 pin (see [consume.md](consume.md)).
 
-Coil FFI `ptr` is `[int]` (i64 words). `present_i64` uses that. `present_rgba` walks `Vec<byte>` and uploads through `coil_sdl_rgba_push` so interior `0` bytes are fine.
+Coil FFI cannot take packed bytes without C-string NULs. `present_rgba` walks `Vec<byte>` and uploads through `coil_sdl_rgba_push`. The C ABI also has `coil_sdl_present_rgba(int64_t *pixels, n, w, h)` for native callers.

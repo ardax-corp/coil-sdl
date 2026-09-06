@@ -97,23 +97,14 @@ test("present_rgba sequential path") {
     let px: Vec<byte> = Vec::new();
     let i = 0;
     while i < 64 {
+        let shade = i * 3;
         px.push(255 as byte);
-        px.push((i * 3) as byte);
+        px.push(shade as byte);
         px.push(64 as byte);
         px.push(255 as byte);
         i = i + 1;
     }
     must_unit(win.present_rgba(px, 8, 8));
-    win.drop();
-    quit();
-}
-
-test("present_i64 packed ints") {
-    must_unit(use_dummy());
-    must_unit(init());
-    let win = must_win(create("i64", 2, 2));
-    let px = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255];
-    must_unit(win.present_i64(px, 2, 2));
     win.drop();
     quit();
 }

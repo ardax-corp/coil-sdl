@@ -13,7 +13,6 @@ extern "sdl" {
     fn coil_sdl_set_vsync(int handle, int enabled) -> int;
     fn coil_sdl_clear(int handle, int r, int g, int b, int a) -> int;
     fn coil_sdl_present(int handle) -> int;
-    fn coil_sdl_present_rgba(int handle, ptr pixels, int n, int w, int h) -> int;
     fn coil_sdl_rgba_begin(int handle, int w, int h) -> int;
     fn coil_sdl_rgba_push(int handle, int r, int g, int b, int a) -> int;
     fn coil_sdl_rgba_finish(int handle) -> int;
@@ -84,7 +83,8 @@ fn setenv(string key, string val) -> Result<(), SdlError> {
 }
 
 fn use_dummy() -> Result<(), SdlError> {
-    return setenv("SDL_VIDEODRIVER", "dummy");
+    setenv("SDL_VIDEODRIVER", "dummy")?;
+    return ();
 }
 
 fn init() -> Result<(), SdlError> {
@@ -185,15 +185,6 @@ impl Window {
             raise SdlError::Invalid;
         }
         check_rc(coil_sdl_present(self.handle))?;
-        return ();
-    }
-
-    pub fn present_i64([int] pixels, int w, int h) -> Result<(), SdlError> {
-        if self.handle == 0 {
-            raise SdlError::Invalid;
-        }
-        let n = len(pixels);
-        check_rc(coil_sdl_present_rgba(self.handle, pixels, n, w, h))?;
         return ();
     }
 
