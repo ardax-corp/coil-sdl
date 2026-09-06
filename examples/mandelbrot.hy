@@ -250,7 +250,7 @@ fn main() {
         max_ms = seconds * 1000;
     }
     let every = env_nonneg("COIL_SDL_MANDEL_EVERY", 1);
-    let hold = env_nonneg("COIL_SDL_MANDEL_HOLD", 2);
+    let hold = env_nonneg("COIL_SDL_MANDEL_HOLD", 3);
 
     let win = must_win(create("coil-sdl mandelbrot", w, h));
     must_unit(win.set_vsync(false));
