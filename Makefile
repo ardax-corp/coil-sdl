@@ -3,11 +3,12 @@
 # Targets:
 #   make / make native  — build native/libsdl.{so,dylib,dll}
 #   make smoke          — C ABI smoke test (after native)
+#   make bench          — native SIMD vs scalar Mandelbrot throughput
 #   make test           — coil language harness (needs `coil` on PATH)
 #   make examples-ci    — run short dummy-driver demos (needs `coil` on PATH)
 #   make clean          — remove build products
 
-.PHONY: all native smoke test examples-ci write-lock clean dist
+.PHONY: all native smoke bench test examples-ci write-lock clean dist
 
 COIL ?= coil
 
@@ -18,6 +19,9 @@ native:
 
 smoke: native
 	$(MAKE) -C native smoke
+
+bench: native
+	$(MAKE) -C native bench
 
 # Host grant is CLI-only. Runtime dload still needs a native sha256 pin.
 write-lock: native
@@ -35,6 +39,8 @@ test: write-lock
 examples-ci: write-lock
 	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-dload sdl --ffi-search-path native examples/clear_loop.hy
 	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-dload sdl --ffi-search-path native examples/mandelbrot.hy
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-dload sdl --ffi-search-path native examples/simd_mandel.hy
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-dload sdl --ffi-search-path native examples/simd_bench.hy
 
 clean:
 	$(MAKE) -C native clean

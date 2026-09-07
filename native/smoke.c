@@ -65,6 +65,36 @@ int main(void) {
         fail("present_rgba");
     }
 
+    uint8_t raw[8 * 8 * 4];
+    for (int i = 0; i < 8 * 8 * 4; i++) {
+        raw[i] = (uint8_t)(i & 255);
+    }
+    if (coil_sdl_present_rgba_u8(win, raw, 8 * 8 * 4, 8, 8) != 0) {
+        fail("present_rgba_u8");
+    }
+
+    char *simd_name = coil_simd_backend_name();
+    if (!simd_name || simd_name[0] == '\0') {
+        fail("simd backend_name");
+    }
+    printf("simd_backend=%s features=%lld\n", simd_name, (long long)coil_simd_features());
+    free(simd_name);
+    int64_t c0 = coil_simd_mandel_checksum(32, 24, 0, 24, 0);
+    int64_t c1 = coil_simd_mandel_checksum(32, 24, 0, 24, 1);
+    if (c0 < 0 || c1 < 0 || c0 != c1) {
+        fprintf(stderr, "simd checksum %lld vs %lld\n", (long long)c0, (long long)c1);
+        fail("simd checksum");
+    }
+    if (coil_simd_present_mandel(win, 16, 12, 0, 24, 1) != 0) {
+        fail("present_mandel");
+    }
+    if (coil_simd_mandel_fill_ns(16, 12, 0, 8, 1, 2) <= 0) {
+        fail("mandel_fill_ns");
+    }
+    if (coil_simd_mandel_checksum(0, 8, 0, 24, 1) != COIL_SDL_ERR_INVALID) {
+        fail("simd bad size");
+    }
+
     if (coil_sdl_rgba_begin(win, 4, 2) != 0) {
         fail("rgba_begin");
     }

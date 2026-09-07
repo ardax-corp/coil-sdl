@@ -8,7 +8,7 @@ A separate **Vulkan WSI** path (`create_vulkan`, instance extensions, `VkSurface
 
 ## Status
 
-v1 — init, window, poll (`Quit` / keys / mouse / `Other` / empty `None`), clear/present, `present_rgba`, plus thin Vulkan WSI hooks.
+v1 — init, window, poll (`Quit` / keys / mouse / `Other` / empty `None`), clear/present, `present_rgba`, thin Vulkan WSI hooks, plus package-native SIMD Mandelbrot (`use simd::{…}`).
 
 ## Requirements
 
@@ -35,8 +35,9 @@ Dummy still creates a blit window handle and exercises clear / present / RGBA up
 ```bash
 make          # native/libsdl.{so,dylib,dll}
 make smoke    # C ABI smoke (dummy driver)
+make bench    # native SIMD vs scalar Mandelbrot throughput
 make test     # coil language harness (needs coil on PATH)
-make examples-ci  # clear_loop + mandelbrot under dummy (needs coil)
+make examples-ci  # clear_loop + mandelbrot + simd demos under dummy (needs coil)
 ```
 
 ```coil
@@ -85,6 +86,16 @@ coil --allow-dload sdl examples/mandelbrot.hy
 coil --allow-dload sdl --ffi-search-path native examples/mandelbrot.hy
 ```
 
+### SIMD Mandelbrot (package-native)
+
+Tiled f32 kernels in `native/simd/`, Coil surface `use simd::{…}` on the same `dload("sdl")`. `mode_auto()` picks AVX2 / SSE2 / NEON at runtime. `examples/mandelbrot.hy` stays the Coil/CPU scalar blit path; `examples/simd_mandel.hy` fills in native code. `make bench` and `examples/simd_bench.hy` compare Coil scalar vs native scalar vs SIMD.
+
+```bash
+make bench
+coil --allow-dload sdl --ffi-search-path native examples/simd_bench.hy
+coil --allow-dload sdl --ffi-search-path native examples/simd_mandel.hy
+```
+
 Headless / CI uses dummy video and a short run (`96×64` window + blit, 8 frames) when `CI=true`. Ubuntu CI runs `make examples-ci` after `make test` so the demos stay green. Neither target needs a display.
 
 | Env | Role |
@@ -119,8 +130,9 @@ COIL_SDL_WIDTH=640 COIL_SDL_HEIGHT=480 COIL_SDL_FRAMES=240 \
 | `window.set_title` | `SDL_SetWindowTitle` |
 | `window.set_vsync` | present interval when supported |
 | `ticks_ms` | `SDL_GetTicks` (`clock::mono_nanos` preferred for FPS) |
+| `simd.present_mandel` / `mandel_fill_ns` | native tiled Mandelbrot (scalar or SIMD) |
 
-See [docs/api.md](docs/api.md) and [docs/consume.md](docs/consume.md).
+See [docs/api.md](docs/api.md), [docs/simd.md](docs/simd.md), and [docs/consume.md](docs/consume.md).
 
 ## License
 

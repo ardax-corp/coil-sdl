@@ -454,6 +454,23 @@ int64_t coil_sdl_present(int64_t handle) {
     return COIL_SDL_OK;
 }
 
+int64_t coil_sdl_present_rgba_u8(int64_t handle, const uint8_t *pixels, int64_t n, int64_t w, int64_t h) {
+    CoilSdlWindow *win = as_win(handle);
+    size_t need = 0;
+    if (!win) {
+        return COIL_SDL_ERR_INVALID;
+    }
+    if (!win->ren) {
+        set_err("vulkan window has no renderer");
+        return COIL_SDL_ERR_RENDER;
+    }
+    if (!pixels || !rgba_need(w, h, &need) || n < (int64_t)need) {
+        set_err("invalid rgba buffer");
+        return COIL_SDL_ERR_INVALID;
+    }
+    return blit_rgba(win, pixels, (int)w, (int)h);
+}
+
 int64_t coil_sdl_present_rgba(int64_t handle, const int64_t *pixels, int64_t n, int64_t w, int64_t h) {
     size_t need = 0;
     if (!pixels || !rgba_need(w, h, &need) || n < (int64_t)need) {
