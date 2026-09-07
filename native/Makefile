@@ -55,7 +55,14 @@ endif
 
 LIB_PATH := $(ARTIFACT_DIR)/$(LIB)
 
-.PHONY: all artifact clean smoke print-artifact print-platform
+SIMD_OBJS := simd/mandel_scalar.o simd/mandel_simd.o simd/api.o
+ifeq ($(shell $(CC) --version 2>/dev/null | grep -ci clang),0)
+  SCALAR_NOVEC := -fno-tree-vectorize -fno-tree-loop-vectorize
+else
+  SCALAR_NOVEC := -fno-vectorize -fno-slp-vectorize
+endif
+
+.PHONY: all artifact clean smoke bench print-artifact print-platform
 
 all: artifact
 
@@ -67,20 +74,35 @@ print-platform:
 print-artifact:
 	@echo $(LIB_PATH)
 
-sdl.o: sdl.c sdl.h
+sdl.o: sdl.c sdl.h simd.h
 	$(CC) $(CFLAGS) $(CFLAGS_PIC) $(SDL_CFLAGS) -c -o $@ sdl.c
 
-$(LIB_PATH): sdl.o
+simd/mandel_scalar.o: simd/mandel_scalar.c simd/mandel.h
+	$(CC) $(CFLAGS) $(CFLAGS_PIC) $(SCALAR_NOVEC) -c -o $@ simd/mandel_scalar.c
+
+simd/mandel_simd.o: simd/mandel_simd.c simd/mandel.h
+	$(CC) $(CFLAGS) $(CFLAGS_PIC) -c -o $@ simd/mandel_simd.c
+
+simd/api.o: simd/api.c simd/mandel.h simd.h sdl.h
+	$(CC) $(CFLAGS) $(CFLAGS_PIC) -c -o $@ simd/api.c
+
+$(LIB_PATH): sdl.o $(SIMD_OBJS)
 	$(CC) $(LDFLAGS_SHLIB) -o $@ $^ $(SDL_LIBS)
 
-smoke.bin: smoke.c sdl.h $(LIB_PATH)
+smoke.bin: smoke.c sdl.h simd.h $(LIB_PATH)
 	$(CC) $(CFLAGS) $(SDL_CFLAGS) -o $@ smoke.c -L$(ARTIFACT_DIR) -lsdl $(SMOKE_RPATH) $(SDL_LIBS)
 
 smoke: smoke.bin
 	CI=true SDL_VIDEODRIVER=dummy ./smoke.bin
 
+simd-bench.bin: simd/bench.c simd.h sdl.h $(LIB_PATH)
+	$(CC) $(CFLAGS) -o $@ simd/bench.c -L$(ARTIFACT_DIR) -lsdl $(SMOKE_RPATH)
+
+bench: simd-bench.bin
+	./simd-bench.bin
+
 clean:
-	rm -f sdl.o smoke.bin smoke \
+	rm -f sdl.o $(SIMD_OBJS) smoke.bin smoke simd-bench.bin \
 		$(ARTIFACT_DIR)/libsdl.so \
 		$(ARTIFACT_DIR)/libsdl.dylib \
 		$(ARTIFACT_DIR)/libsdl.dll \
