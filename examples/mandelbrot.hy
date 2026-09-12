@@ -8,7 +8,8 @@ use thread::{Thread, spawn, join};
 // Scalar Coil Mandelbrot blit. Horizontal bands via thread::spawn/join (not
 // compiler auto-par): each worker fills a private RGBA Vec, then the main
 // thread copies disjoint rows into the present buffer. Event poll / present /
-// FPS stay on the main thread. COIL_SDL_MANDEL_WORKERS (default 2) is the band count.
+// FPS stay on the main thread. COIL_SDL_MANDEL_WORKERS (default 2, 1 under CI
+// or COIL_MAX_WORKER_THREADS=1) is the band count.
 
 
 fn must_unit(Result r) {
@@ -260,6 +261,13 @@ fn fill_band((int, int, int, int, int) job) -> Vec<byte> {
 
 fn fill_mandel_parallel(Vec<byte> px, int w, int h, int view, int workers) {
     workers = env_int("COIL_SDL_MANDEL_WORKERS", workers);
+    if is_ci() {
+        workers = 1;
+    }
+    let pool = env_int("COIL_MAX_WORKER_THREADS", 0);
+    if pool == 1 {
+        workers = 1;
+    }
     if workers < 1 {
         workers = 1;
     }
