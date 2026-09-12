@@ -174,7 +174,8 @@ fn main() {
     let win = must_win(create("coil-sdl simd-mandel", w, h));
     must_unit(win.set_vsync(false));
 
-    log_line(format("simd_mandel win=%ix%i blit=%ix%i frames=%i iter=%i mode=%s backend=%s\n", w, h, bw, bh, max_frames, max_iter, kind, backend));
+    log_line(format("simd_mandel win=%ix%i blit=%ix%i\n", w, h, bw, bh));
+    log_line(format("frames=%i iter=%i mode=%s backend=%s\n", max_frames, max_iter, kind, backend));
 
     let t0_ns = mono_nanos();
     let t0_ms = ticks_ms();
