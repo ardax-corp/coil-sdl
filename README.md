@@ -74,7 +74,7 @@ coil --allow-dload sdl examples/clear_loop.hy
 
 ### Mandelbrot blit (screen recording)
 
-Coil computes Mandelbrot into `Vec<byte>` RGBA and blits with `present_rgba`. Default **640×480 window**, **160×120 blit** (SDL scales it), **180 frames** or **8s** (whichever first), vsync off. Mild zoom/center drift. The demo **skips `fill_mandel` when the view is unchanged** (default `COIL_SDL_MANDEL_HOLD=3`) but **presents every frame** from the last RGBA buffer. Fill is **horizontal bands** via `thread::spawn` / `join` (not compiler auto-par): each worker writes a private band buffer, then the main thread copies disjoint rows into the present `Vec` before `present_rgba`. Event poll and FPS stay on the main thread. `COIL_SDL_MANDEL_WORKERS=1` is the old single-thread path. Quit with the window close button, **Esc**, or **Q**.
+Coil computes Mandelbrot into `Vec<byte>` RGBA and blits with `present_rgba`. Default **640×480 window**, **160×120 blit** (SDL scales it), **180 frames** or **8s** (whichever first), vsync off. Mild zoom/center drift. Fill is **horizontal bands** via `thread::spawn` / `join` (not compiler auto-par): each worker writes a private band buffer, then the main thread copies disjoint rows into the present `Vec` before `present_rgba`. Event poll and FPS stay on the main thread. `COIL_SDL_MANDEL_WORKERS` sets the band count (default `2`). Quit with the window close button, **Esc**, or **Q**.
 
 Default blit is smaller than the window (160×120 into 640×480) so the Mandelbrot body stays cheap to record. Upload is one FFI call (`rgba_push_n` over `[byte]` / `Vec<byte>`); it is not the old per-pixel `rgba_push` loop.
 
@@ -106,7 +106,7 @@ Headless / CI uses dummy video and a short run (`96×64` window + blit, 8 frames
 | `COIL_SDL_SECONDS` | Override the wall-time cap (default 8s local / 2s under `CI`) |
 | `COIL_SDL_MANDEL_EVERY` | Recompute at most every N presents (`1` = each eligible frame; `0` = fill once then reuse). Default `1`. |
 | `COIL_SDL_MANDEL_HOLD` | Hold the same zoom/center for N presents before the view steps (`0` = static view). Default `3` (was `2`; `4` is available but steps the zoom less often at 160×120). |
-| `COIL_SDL_MANDEL_WORKERS` | Horizontal bands / `thread::spawn` jobs for the Coil scalar fill (default `2`, clamped to blit height and 32). `1` fills on the main thread with no spawn. |
+| `COIL_SDL_MANDEL_WORKERS` | Horizontal bands / `thread::spawn` jobs for the Coil scalar fill (default `2`, clamped to blit height and 32). Each job fills a private buffer; the main thread blit-copies into the present `Vec`. |
 | `CI=true` | `use_dummy()` + short defaults |
 
 Example recording knobs:
