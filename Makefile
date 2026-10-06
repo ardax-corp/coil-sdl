@@ -33,7 +33,9 @@ write-lock: native
 	  printf '%s\n' '[[package]]' "name = 'sdl'" '[[package.native]]' "sha256 = '$$hash'" > coil.lock
 
 test: write-lock
-	CI=true SDL_VIDEODRIVER=dummy $(COIL) test --allow-dload sdl --ffi-search-path native
+	# -j 1: libSDL is not initialised from several workers at once (a parallel run
+	# exits 1 without output on current coil).
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) test -j 1 --allow-dload sdl --ffi-search-path native
 
 # Soft-skip demos: CI/dummy already exits after a few frames (see examples/).
 examples-ci: write-lock
