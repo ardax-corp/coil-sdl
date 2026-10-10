@@ -39,10 +39,10 @@ test: write-lock
 
 # Soft-skip demos: CI/dummy already exits after a few frames (see examples/).
 examples-ci: write-lock
-	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-dload sdl --ffi-search-path native examples/clear_loop.hy
-	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-dload sdl --ffi-search-path native examples/mandelbrot.hy
-	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-dload sdl --ffi-search-path native examples/simd_mandel.hy
-	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-dload sdl --ffi-search-path native examples/simd_bench.hy
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-env --allow-dload sdl --ffi-search-path native examples/clear_loop.hy
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-env --allow-dload sdl --ffi-search-path native examples/mandelbrot.hy
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-env --allow-dload sdl --ffi-search-path native examples/simd_mandel.hy
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-env --allow-dload sdl --ffi-search-path native examples/simd_bench.hy
 
 clean:
 	$(MAKE) -C native clean
