@@ -69,7 +69,7 @@ let surface = win.vulkan_create_surface(vk_instance)?;
 Run the demos (real window locally; dummy when `CI=true`):
 
 ```bash
-coil --allow-dload sdl examples/clear_loop.hy
+coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/clear_loop.hy
 ```
 
 ### Mandelbrot blit (screen recording)
@@ -81,9 +81,7 @@ Default blit is smaller than the window (160×120 into 640×480) so the Mandelbr
 FPS uses `clock::mono_nanos` (avg + last-frame). Printed to stdout about once a second and at exit; the window title updates with average FPS.
 
 ```bash
-coil --allow-dload sdl examples/mandelbrot.hy
-# from this repo checkout, also pass the native search path:
-coil --allow-dload sdl --ffi-search-path native examples/mandelbrot.hy
+coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/mandelbrot.hy
 ```
 
 ### SIMD Mandelbrot (package-native)
@@ -92,8 +90,8 @@ Tiled f32 kernels in `native/simd/`, Coil surface `use simd::{…}` on the same 
 
 ```bash
 make bench
-coil --allow-dload sdl --ffi-search-path native examples/simd_bench.hy
-coil --allow-dload sdl --ffi-search-path native examples/simd_mandel.hy
+coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/simd_bench.hy
+coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/simd_mandel.hy
 ```
 
 Headless / CI uses dummy video and a short run (`96×64` window + blit, 8 frames) when `CI=true`. Ubuntu CI runs `make examples-ci` after `make test` so the demos stay green. Neither target needs a display.
@@ -112,7 +110,7 @@ Example recording knobs:
 
 ```bash
 COIL_SDL_WIDTH=640 COIL_SDL_HEIGHT=480 COIL_SDL_FRAMES=240 \
-  coil --allow-dload sdl --ffi-search-path native examples/mandelbrot.hy
+  coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/mandelbrot.hy
 ```
 
 ## API pointers
