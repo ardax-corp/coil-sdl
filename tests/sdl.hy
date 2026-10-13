@@ -1,3 +1,4 @@
+use tests::assert;
 use sdl::{Window, SdlError, Event, init, quit, create, create_vulkan, use_dummy, last_error, video_driver, ticks_ms};
 
 fn must_win(Result r) -> Window {
@@ -82,8 +83,8 @@ test("dummy init creates and presents") {
     must_unit(use_dummy());
     must_unit(init());
     let win = must_win(create("coil-sdl test", 32, 24));
-    assert(must_int(win.width()) == 32)?;
-    assert(must_int(win.height()) == 24)?;
+    assert!(must_int(win.width()) == 32);
+    assert!(must_int(win.height()) == 24);
     must_unit(win.set_title("coil-sdl test fps"));
     must_unit(win.set_vsync(false));
     must_unit(win.clear(10, 20, 30, 255));
@@ -95,9 +96,9 @@ test("dummy init creates and presents") {
         Event::Quit => {},
         default => {},
     };
-    assert(ticks_ms() >= 0)?;
+    assert!(ticks_ms() >= 0);
     let drv = video_driver();
-    assert(drv != "")?;
+    assert!(drv != "");
     win.drop();
     quit();
 }
@@ -143,7 +144,7 @@ test("zero size is Window") {
     must_unit(use_dummy());
     must_unit(init());
     expect_window(create("bad", 0, 0));
-    assert(last_error() != "")?;
+    assert!(last_error() != "");
     quit();
 }
 
@@ -177,7 +178,9 @@ test("blit window is not vulkan") {
     must_unit(init());
     let win = must_win(create("not-vk", 16, 16));
     match win.is_vulkan() {
-        Result::Ok(v) => assert(v == false)?,
+        Result::Ok(v) => {
+            assert!(v == false);
+        },
         Result::Err(_) => panic "is_vulkan",
     };
     expect_vulkan_int(win.vulkan_ext_count());
@@ -191,7 +194,9 @@ test("dummy vulkan create is Window or ok") {
     match create_vulkan("vk", 32, 24) {
         Result::Ok(win) => {
             match win.is_vulkan() {
-                Result::Ok(v) => assert(v == true)?,
+                Result::Ok(v) => {
+                    assert!(v == true);
+                },
                 Result::Err(_) => panic "is_vulkan",
             };
             win.drop();

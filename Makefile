@@ -11,6 +11,8 @@
 .PHONY: all native smoke bench test examples-ci clean dist
 
 COIL ?= coil
+# Extra module roots for `make test` (CI passes the coil-stdlib checkout).
+COIL_ROOTS ?=
 
 all: native
 
@@ -32,7 +34,7 @@ SDL_PIN = --dload-pin sdl=$(call lib_sha,native/libsdl)
 test: native
 	# -j 1: libSDL is not initialised from several workers at once (a parallel run
 	# exits 1 without output on current coil).
-	CI=true SDL_VIDEODRIVER=dummy $(COIL) test -j 1 --allow-dload sdl $(SDL_PIN) --ffi-search-path native
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) test -j 1 --allow-dload sdl $(SDL_PIN) --ffi-search-path native $(COIL_ROOTS)
 
 # Soft-skip demos: CI/dummy already exits after a few frames (see examples/).
 examples-ci: native
