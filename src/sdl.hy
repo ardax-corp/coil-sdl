@@ -16,10 +16,10 @@ extern "sdl" {
     fn coil_sdl_set_title(int handle, string title) -> int;
     fn coil_sdl_clear(int handle, int r, int g, int b, int a) -> int;
     fn coil_sdl_present(int handle) -> int;
-    fn coil_sdl_present_rgba(int handle, [byte] pixels, int n, int w, int h) -> int;
+    fn coil_sdl_present_rgba(int handle, Vec<byte> pixels, int n, int w, int h) -> int;
     fn coil_sdl_rgba_begin(int handle, int w, int h) -> int;
     fn coil_sdl_rgba_push(int handle, int r, int g, int b, int a) -> int;
-    fn coil_sdl_rgba_push_n(int handle, [byte] channels, int n) -> int;
+    fn coil_sdl_rgba_push_n(int handle, Vec<byte> channels, int n) -> int;
     fn coil_sdl_rgba_finish(int handle) -> int;
     fn coil_sdl_vulkan_ext_count(int handle) -> int;
     fn coil_sdl_vulkan_ext_at(int handle, int index) -> string;
@@ -251,7 +251,7 @@ impl Window {
             raise SdlError::Invalid;
         }
         check_rc(coil_sdl_rgba_begin(self.handle, w, h))?;
-        check_rc(coil_sdl_rgba_push_n(self.handle, pixels as [byte], n))?;
+        check_rc(coil_sdl_rgba_push_n(self.handle, pixels, n))?;
         check_rc(coil_sdl_rgba_finish(self.handle))?;
         return ();
     }

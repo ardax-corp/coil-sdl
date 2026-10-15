@@ -66,33 +66,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/checkout@v4
-        with:
-          repository: ardax-corp/coil-lang
-          path: coil-lang
-
       - name: Install deps
-        run: sudo apt-get update && sudo apt-get install -y libffi-dev build-essential libsdl2-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y build-essential libsdl2-dev pkg-config
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Build coil
-        run: cargo build --bin coil
-        working-directory: coil-lang
+      # coil comes from the coil-lang `edge` release (a snapshot of its main,
+      # rebuilt after every green coil-lang CI run) instead of a source build.
+      - name: Install coil (edge)
+        id: coil
+        uses: ardax-corp/coil-lang/.github/actions/setup-coil@main
+        with:
+          stdlib: true
 
       - name: Build native artifact
         run: make
 
       - name: Test
-        run: make test
+        run: make test COIL_ROOTS='--root ${{ steps.coil.outputs.stdlib }}'
         env:
-          COIL: ${{ github.workspace }}/coil-lang/target/debug/coil
           CI: "true"
           SDL_VIDEODRIVER: dummy
 
       - name: Examples (CI / dummy)
         run: make examples-ci
         env:
-          COIL: ${{ github.workspace }}/coil-lang/target/debug/coil
           CI: "true"
           SDL_VIDEODRIVER: dummy

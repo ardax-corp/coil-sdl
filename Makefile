@@ -8,9 +8,11 @@
 #   make examples-ci    — run short dummy-driver demos (needs `coil` on PATH)
 #   make clean          — remove build products
 
-.PHONY: all native smoke bench test examples-ci write-lock clean dist
+.PHONY: all native smoke bench test examples-ci clean dist
 
 COIL ?= coil
+# Extra module roots for `make test` (CI passes the coil-stdlib checkout).
+COIL_ROOTS ?=
 
 all: native
 
@@ -23,25 +25,24 @@ smoke: native
 bench: native
 	$(MAKE) -C native bench
 
-# Host grant is CLI-only. Runtime dload still needs a native sha256 pin.
-write-lock: native
-	@lib=native/libsdl.so; \
-	  if [ -f native/libsdl.dylib ]; then lib=native/libsdl.dylib; fi; \
-	  if [ -f native/libsdl.dll ]; then lib=native/libsdl.dll; fi; \
-	  if command -v sha256sum >/dev/null 2>&1; then hash=$$(sha256sum "$$lib" | awk '{print $$1}'); \
-	  else hash=$$(shasum -a 256 "$$lib" | awk '{print $$1}'); fi; \
-	  printf '%s\n' '[[package]]' "name = 'sdl'" '[[package.native]]' "sha256 = '$$hash'" > coil.lock
+# SHA-256 of a built native library ($(1) = path without extension). coil's
+# dload gate needs `--dload-pin STEM=SHA256` (or `--dload-trusted STEM`).
+lib_sha = $(shell lib=$(1).so; [ -f $(1).dylib ] && lib=$(1).dylib; [ -f $(1).dll ] && lib=$(1).dll; \
+	if command -v sha256sum >/dev/null 2>&1; then sha256sum "$$lib"; else shasum -a 256 "$$lib"; fi 2>/dev/null | awk '{print $$1}')
+SDL_PIN = --dload-pin sdl=$(call lib_sha,native/libsdl)
 
-test: write-lock
-	CI=true SDL_VIDEODRIVER=dummy $(COIL) test --allow-dload sdl --ffi-search-path native
+test: native
+	# -j 1: libSDL is not initialised from several workers at once (a parallel run
+	# exits 1 without output on current coil).
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) test -j 1 --allow-dload sdl $(SDL_PIN) --ffi-search-path native $(COIL_ROOTS)
 
 # Soft-skip demos: CI/dummy already exits after a few frames (see examples/).
 # Mandelbrot uses one band: CI coil caps the reactor at 1 worker.
-examples-ci: write-lock
-	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-dload sdl --ffi-search-path native examples/clear_loop.hy
-	CI=true SDL_VIDEODRIVER=dummy COIL_SDL_MANDEL_WORKERS=1 $(COIL) --allow-dload sdl --ffi-search-path native examples/mandelbrot.hy
-	CI=true SDL_VIDEODRIVER=dummy $(COIL) --opt-level none --allow-dload sdl --ffi-search-path native examples/simd_mandel.hy
-	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-dload sdl --ffi-search-path native examples/simd_bench.hy
+examples-ci: native
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-env --allow-dload sdl $(SDL_PIN) --ffi-search-path native examples/clear_loop.hy
+	CI=true SDL_VIDEODRIVER=dummy COIL_SDL_MANDEL_WORKERS=1 $(COIL) --allow-env --allow-dload sdl $(SDL_PIN) --ffi-search-path native examples/mandelbrot.hy
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) --opt-level none --allow-env --allow-dload sdl $(SDL_PIN) --ffi-search-path native examples/simd_mandel.hy
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-env --allow-dload sdl $(SDL_PIN) --ffi-search-path native examples/simd_bench.hy
 
 clean:
 	$(MAKE) -C native clean

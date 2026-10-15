@@ -1,22 +1,10 @@
 # Consuming coil-sdl
 
-Package name is `sdl`. Put this package's `src/` on `[module] roots` and `use sdl::{…}` resolves here. `extern "sdl"` in `src/sdl.hy` already loads the native library with `dload("sdl")`. Application code does not call `dload`.
-
-Spool will own Coil-to-Coil deps once a public CLI can resolve git tags ([COI-219](https://linear.app/ardax/issue/COI-219)). Until then `{ git }` parses and the pin is `coil.lock`. Native `.so` / `.dylib` / `.dll` stay on `[ffi] search_paths` until [COI-60](https://linear.app/ardax/issue/COI-60).
+Package name is `sdl`. Put this package's `src/` on `--root` and `use sdl::{…}` resolves here. `extern "sdl"` in `src/sdl.hy` already loads the native library with `dload("sdl")`. Application code does not call `dload`.
 
 ## Sibling checkout
 
-This is the working path. Clone this repo next to your project. In the consumer `coil.toml`:
-
-```toml
-[module]
-roots = ["./src", "../coil-sdl/src"]
-
-[ffi]
-search_paths = ["../coil-sdl/native"]
-```
-
-`[dependencies] sdl = { path = "../coil-sdl" }` is optional spool metadata. The compiler does not follow path deps for discovery. `roots` is what loads `src/sdl.hy`.
+Clone this repo next to your project. coil reads no `coil.toml` and no `coil.lock`, so pass the root and the FFI search path as flags (below).
 
 Build the native library from this package root (needs SDL2 headers + lib):
 
@@ -25,7 +13,7 @@ make
 # or: make -C native
 ```
 
-That writes `native/libsdl.so` (`.dylib` / `.dll` on other platforms). `dload("sdl")` finds it on `search_paths`.
+That writes `native/libsdl.so` (`.dylib` / `.dll` on other platforms). `dload("sdl")` finds it through `--ffi-search-path`.
 
 Then:
 
@@ -40,50 +28,40 @@ win.present()?;
 
 Function list and errors are in [api.md](api.md).
 
-Run the consumer with `--allow-dload sdl`. The lock still needs a native sha256 pin (`make test` writes one for this repo).
+Run the consumer with `--allow-dload sdl` plus a pin or a trusted stem:
+
+```bash
+coil --root ../coil-sdl/src --ffi-search-path ../coil-sdl/native \
+  --allow-dload sdl --dload-trusted sdl main.hy
+```
+
+`--dload-pin sdl=<sha256 of libsdl.so>` instead of `--dload-trusted sdl` pins the build (`make test` pins the library it builds).
 
 Visible windows need a display server. In CI or when `DISPLAY` is unset on Linux, the native layer selects the dummy video driver. Force it with `use_dummy()` before `init()`, or `SDL_VIDEODRIVER=dummy`.
 
 [coil-vulkan](https://github.com/ardax-corp/coil-vulkan) should call `create_vulkan` and the `vulkan_*` methods (or the matching C ABI) so this package keeps the window while Vulkan owns the instance and swapchain.
 
-## Git dep and coil.lock
-
-`{ git }` is the parseable form. `version` and `rev` are optional schema, stored only. They are not a resolved tag. Do not run `spool add`. There is no public spool CLI.
-
-Parseable example:
-
-```toml
-[dependencies]
-sdl = { git = "https://github.com/ardax-corp/coil-sdl.git" }
-
-[module]
-roots = ["./src", "./.spool/deps/sdl/src"]
-
-[ffi]
-search_paths = ["./.spool/deps/sdl/native"]
-```
-
-This repo has no tags until [COI-219](https://linear.app/ardax/issue/COI-219). The pin is `coil.lock` `rev` + `content_hash`. Omit `tag`. Use sibling checkout until spool materializes `.spool/deps`.
-
-`coil.lock`:
-
-```
-# spool lockfile v1
-[[package]]
-name = 'sdl'
-git = 'https://github.com/ardax-corp/coil-sdl.git'
-rev = '<commit SHA>'
-content_hash = '<tree SHA>'
-```
-
-`rev` is the commit. `content_hash` is that commit's git tree. After checkout:
+## With spool
 
 ```bash
-git rev-parse HEAD
-git rev-parse 'HEAD^{tree}'
+spool add sdl --git https://github.com/ardax-corp/coil-sdl.git --rev <commit SHA>
 ```
 
-The compiler does not read `coil.lock` for module discovery. Check out that `rev` and point `[module] roots` at its `src/`. Native libs stay on `[ffi] search_paths` until [COI-60](https://linear.app/ardax/issue/COI-60). Runtime `dload` still checks `[[package.native]] sha256`.
+This repo has no tags, so pin a commit with `--rev`. spool records the dep, writes `coil.lock` (`rev` + `content_hash`), links `.spool/deps/sdl` to the checkout's `src/`, and passes `--root` for it. spool does not build `libsdl`; build it in a checkout (above) and grant it in the consumer `coil.toml`:
+
+```toml
+[module]
+roots = ["./src", ".spool/deps/sdl"]   # only for `use simd::{…}`
+
+[ffi]
+search_paths = ["../coil-sdl/native"]
+allow = ["sdl"]
+
+[dependencies]
+sdl = { git = "https://github.com/ardax-corp/coil-sdl.git", rev = "<commit SHA>", trusted = true }
+```
+
+spool turns these into `--ffi-search-path`, `--allow-dload sdl` and `--dload-trusted sdl`. A `[[package.native]]` row with `sha256` under the `sdl` package in `coil.lock` gives `--dload-pin sdl=SHA256` instead of `trusted = true`.
 
 ## Lifecycle
 

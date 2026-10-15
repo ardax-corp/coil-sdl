@@ -32,10 +32,10 @@ present_mandel(win, w, h, view, max_iter, mode)?;    // fill + u8 blit
 
 ```bash
 make bench   # native scalar vs SIMD throughput
-coil --allow-dload sdl --ffi-search-path native examples/simd_bench.hy
-coil --allow-dload sdl --ffi-search-path native examples/simd_mandel.hy
+coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/simd_bench.hy
+coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/simd_mandel.hy
 # native scalar present path:
-COIL_SDL_SIMD_SCALAR=1 coil --allow-dload sdl --ffi-search-path native examples/simd_mandel.hy
+COIL_SDL_SIMD_SCALAR=1 coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/simd_mandel.hy
 ```
 
 `examples/simd_bench.hy` times a Coil/CPU scalar Mandelbrot body against `mandel_fill_ns` scalar and SIMD.
