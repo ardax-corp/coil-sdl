@@ -26,44 +26,34 @@ fn backend_name() -> string {
     return coil_simd_backend_name();
 }
 
-fn signed_rc(int rc) -> int {
-    let lo = rc & 4294967295;
-    if lo >= 2147483648 {
-        return lo - 4294967296;
-    }
-    return lo;
-}
-
 fn err_from_code(int code) -> SdlError {
-    let n = signed_rc(code);
-    if n == -1 {
+    if code == -1 {
         return SdlError::Init;
     }
-    if n == -2 {
+    if code == -2 {
         return SdlError::Window;
     }
-    if n == -3 {
+    if code == -3 {
         return SdlError::Render;
     }
-    if n == -5 {
+    if code == -5 {
         return SdlError::Present;
     }
-    if n == -6 {
+    if code == -6 {
         return SdlError::Vulkan;
     }
     return SdlError::Invalid;
 }
 
 fn check_rc(int rc) -> Result<(), SdlError> {
-    let n = signed_rc(rc);
-    if n < 0 {
-        raise err_from_code(n);
+    if rc < 0 {
+        raise err_from_code(rc);
     }
     return ();
 }
 
 fn mandel_checksum(int w, int h, int view, int max_iter, int mode) -> Result<int, SdlError> {
-    let sum = signed_rc(coil_simd_mandel_checksum(w, h, view, max_iter, mode));
+    let sum = coil_simd_mandel_checksum(w, h, view, max_iter, mode);
     if sum < 0 {
         raise err_from_code(sum);
     }
@@ -71,7 +61,7 @@ fn mandel_checksum(int w, int h, int view, int max_iter, int mode) -> Result<int
 }
 
 fn mandel_fill_ns(int w, int h, int view, int max_iter, int mode, int reps) -> Result<int, SdlError> {
-    let ns = signed_rc(coil_simd_mandel_fill_ns(w, h, view, max_iter, mode, reps));
+    let ns = coil_simd_mandel_fill_ns(w, h, view, max_iter, mode, reps);
     if ns < 0 {
         raise err_from_code(ns);
     }

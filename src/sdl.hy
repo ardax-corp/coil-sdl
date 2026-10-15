@@ -56,39 +56,28 @@ class Window {
     pub handle: int,
 }
 
-// Coil FFI may deliver C int64 errors with only the low 32 bits set (e.g. -6 → 4294967290).
-fn signed_rc(int rc) -> int {
-    let lo = rc & 4294967295;
-    if lo >= 2147483648 {
-        return lo - 4294967296;
-    }
-    return lo;
-}
-
 fn err_from_code(int code) -> SdlError {
-    let n = signed_rc(code);
-    if n == -1 {
+    if code == -1 {
         return SdlError::Init;
     }
-    if n == -2 {
+    if code == -2 {
         return SdlError::Window;
     }
-    if n == -3 {
+    if code == -3 {
         return SdlError::Render;
     }
-    if n == -5 {
+    if code == -5 {
         return SdlError::Present;
     }
-    if n == -6 {
+    if code == -6 {
         return SdlError::Vulkan;
     }
     return SdlError::Invalid;
 }
 
 fn check_rc(int rc) -> Result<(), SdlError> {
-    let n = signed_rc(rc);
-    if n < 0 {
-        raise err_from_code(n);
+    if rc < 0 {
+        raise err_from_code(rc);
     }
     return ();
 }
@@ -177,7 +166,7 @@ impl Window {
         if self.handle == 0 {
             raise SdlError::Invalid;
         }
-        let w = signed_rc(coil_sdl_window_width(self.handle));
+        let w = coil_sdl_window_width(self.handle);
         if w < 0 {
             raise err_from_code(w);
         }
@@ -188,7 +177,7 @@ impl Window {
         if self.handle == 0 {
             raise SdlError::Invalid;
         }
-        let h = signed_rc(coil_sdl_window_height(self.handle));
+        let h = coil_sdl_window_height(self.handle);
         if h < 0 {
             raise err_from_code(h);
         }
@@ -199,7 +188,7 @@ impl Window {
         if self.handle == 0 {
             raise SdlError::Invalid;
         }
-        let flag = signed_rc(coil_sdl_window_is_vulkan(self.handle));
+        let flag = coil_sdl_window_is_vulkan(self.handle);
         if flag < 0 {
             raise err_from_code(flag);
         }
@@ -260,7 +249,7 @@ impl Window {
         if self.handle == 0 {
             raise SdlError::Invalid;
         }
-        let n = signed_rc(coil_sdl_vulkan_ext_count(self.handle));
+        let n = coil_sdl_vulkan_ext_count(self.handle);
         if n < 0 {
             raise err_from_code(n);
         }
@@ -293,7 +282,7 @@ impl Window {
         if self.handle == 0 {
             raise SdlError::Invalid;
         }
-        let kind = signed_rc(coil_sdl_poll(self.handle));
+        let kind = coil_sdl_poll(self.handle);
         if kind < 0 {
             raise err_from_code(kind);
         }
