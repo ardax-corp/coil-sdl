@@ -74,7 +74,7 @@ coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native 
 
 ### Mandelbrot blit (screen recording)
 
-Coil computes Mandelbrot into `Vec<byte>` RGBA and blits with `present_rgba`. Default **640×480 window**, **160×120 blit** (SDL scales it), **180 frames** or **8s** (whichever first), vsync off. Mild zoom/center drift. The demo **skips `fill_mandel` when the view is unchanged** (default `COIL_SDL_MANDEL_HOLD=3`) but **presents every frame** from the last RGBA buffer. Quit with the window close button, **Esc**, or **Q**.
+Coil computes Mandelbrot into `Vec<byte>` RGBA and blits with `present_rgba`. Default **640×480 window**, **160×120 blit** (SDL scales it), **180 frames** or **8s** (whichever first), vsync off. Mild zoom/center drift. Fill is **horizontal bands** via `thread::spawn` / `join` (not compiler auto-par): each worker writes a private band buffer, then the main thread copies disjoint rows into the present `Vec` before `present_rgba`. Event poll and FPS stay on the main thread. `COIL_SDL_MANDEL_WORKERS` sets the band count (default `2`, forced to `1` when `CI` is set or `COIL_MAX_WORKER_THREADS=1`). Quit with the window close button, **Esc**, or **Q**.
 
 Default blit is smaller than the window (160×120 into 640×480) so the Mandelbrot body stays cheap to record. Upload is one FFI call (`rgba_push_n` over `[byte]` / `Vec<byte>`); it is not the old per-pixel `rgba_push` loop.
 
@@ -86,7 +86,7 @@ coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native 
 
 ### SIMD Mandelbrot (package-native)
 
-Tiled f32 kernels in `native/simd/`, Coil surface `use simd::{…}` on the same `dload("sdl")`. `mode_auto()` picks AVX2 / SSE2 / NEON at runtime. `examples/mandelbrot.hy` stays the Coil/CPU scalar blit path; `examples/simd_mandel.hy` fills in native code. `make bench` and `examples/simd_bench.hy` compare Coil scalar vs native scalar vs SIMD.
+Tiled f32 kernels in `native/simd/`, Coil surface `use simd::{…}` on the same `dload("sdl")`. `mode_auto()` picks AVX2 / SSE2 / NEON at runtime. `examples/mandelbrot.hy` stays the Coil/CPU scalar blit path; `examples/simd_mandel.hy` fills in native code. `make bench` is the C throughput comparison. `examples/simd_bench.hy` times native scalar vs SIMD (`mandel_fill_ns`); it does not run a nested Coil scalar fill (that path wedged debug `coil` under CI).
 
 ```bash
 make bench
@@ -94,7 +94,7 @@ coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native 
 coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/simd_mandel.hy
 ```
 
-Headless / CI uses dummy video and a short run (`96×64` window + blit, 8 frames) when `CI=true`. Ubuntu CI runs `make examples-ci` after `make test` so the demos stay green. Neither target needs a display.
+Headless / CI uses dummy video and a short run (`96×64` window + blit, 8 frames) when `CI=true`. Ubuntu CI runs `make examples-ci` after `make test` so the demos stay green. `simd_mandel.hy` is invoked with `--opt-level none` there (default opt can compile it to a no-op). Neither target needs a display.
 
 | Env | Role |
 |-----|------|
@@ -104,7 +104,8 @@ Headless / CI uses dummy video and a short run (`96×64` window + blit, 8 frames
 | `COIL_SDL_SECONDS` | Override the wall-time cap (default 8s local / 2s under `CI`) |
 | `COIL_SDL_MANDEL_EVERY` | Recompute at most every N presents (`1` = each eligible frame; `0` = fill once then reuse). Default `1`. |
 | `COIL_SDL_MANDEL_HOLD` | Hold the same zoom/center for N presents before the view steps (`0` = static view). Default `3` (was `2`; `4` is available but steps the zoom less often at 160×120). |
-| `CI=true` | `use_dummy()` + short defaults |
+| `COIL_SDL_MANDEL_WORKERS` | Horizontal bands / `thread::spawn` jobs for the Coil scalar fill (default `2`, clamped to blit height and 32). Forced to `1` when `CI` is set or `COIL_MAX_WORKER_THREADS=1` (coil's CI reactor pool is 1). Each job fills a private buffer; the main thread blit-copies into the present `Vec`. |
+| `CI=true` | `use_dummy()` + short defaults; Mandelbrot uses one band |
 
 Example recording knobs:
 

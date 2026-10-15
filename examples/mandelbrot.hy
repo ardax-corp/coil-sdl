@@ -3,6 +3,14 @@ use clock::{mono_nanos};
 use env::{var};
 use io::{stdout, write};
 use string::{format, to_bytes};
+use thread::{Thread, spawn, join};
+
+// Scalar Coil Mandelbrot blit. Horizontal bands via thread::spawn/join (not
+// compiler auto-par): each worker fills a private RGBA Vec, then the main
+// thread copies disjoint rows into the present buffer. Event poll / present /
+// FPS stay on the main thread. COIL_SDL_MANDEL_WORKERS (default 2, 1 under CI
+// or COIL_MAX_WORKER_THREADS=1) is the band count.
+
 
 fn must_unit(Result r) {
     match r {
@@ -173,14 +181,45 @@ fn should_fill(bool have, int frames, int every, int view, int last_view) -> boo
     return view != last_view;
 }
 
-fn fill_mandel(Vec<byte> px, int w, int h, int view) {
+fn alloc_rgba(int w, int h) -> Vec<byte> {
+    let px: Vec<byte> = Vec::new();
+    let n = w * h * 4;
+    let i = 0;
+    while i < n {
+        px.push(0 as byte);
+        i = i + 1;
+    }
+    return px;
+}
+
+fn blit_band(Vec<byte> dst, Vec<byte> src, int w, int y0, int band_h) {
+    let n = band_h * w * 4;
+    let base = y0 * w * 4;
+    let i = 0;
+    while i < n {
+        dst[base + i] = src[i];
+        i = i + 1;
+    }
+}
+
+fn band_y(int i, int h, int workers) -> int {
+    return (i * h) / workers;
+}
+
+fn fill_band((int, int, int, int, int) job) -> Vec<byte> {
+    let w = job[0];
+    let h = job[1];
+    let view = job[2];
+    let y0 = job[3];
+    let y1 = job[4];
+    let px = alloc_rgba(w, y1 - y0);
     let zoom = 1.0 + (view as float) * (1.0 / 100.0);
     let span_x = 3.4 / zoom;
     let span_y = 2.4 / zoom;
     let cx0 = -0.55 + (view as float) * (1.0 / 1000.0);
     let cy0 = 0.0;
-    let y = 0;
-    while y < h {
+    let y = y0;
+    while y < y1 {
         let x = 0;
         while x < w {
             let cx = cx0 + ((x as float) / (w as float) - 0.5) * span_x;
@@ -199,7 +238,7 @@ fn fill_mandel(Vec<byte> px, int w, int h, int view) {
                 }
                 i = i + 1;
             }
-            let off = (y * w + x) * 4;
+            let off = ((y - y0) * w + x) * 4;
             if escaped {
                 let r = (i * 9) % 256;
                 let g = (i * 5) % 256;
@@ -216,6 +255,54 @@ fn fill_mandel(Vec<byte> px, int w, int h, int view) {
             x = x + 1;
         }
         y = y + 1;
+    }
+    return px;
+}
+
+fn fill_mandel_parallel(Vec<byte> px, int w, int h, int view, int workers) {
+    workers = env_int("COIL_SDL_MANDEL_WORKERS", workers);
+    if is_ci() {
+        workers = 1;
+    }
+    let pool = env_int("COIL_MAX_WORKER_THREADS", 0);
+    if pool == 1 {
+        workers = 1;
+    }
+    if workers < 1 {
+        workers = 1;
+    }
+    if workers > h {
+        workers = h;
+    }
+    if workers > 32 {
+        workers = 32;
+    }
+    let jobs: Vec<Thread> = Vec::new();
+    let y0s: Vec<int> = Vec::new();
+    let y1s: Vec<int> = Vec::new();
+    let i = 0;
+    while i < workers {
+        let y0 = band_y(i, h, workers);
+        let y1 = band_y(i + 1, h, workers);
+        if y1 > y0 {
+            jobs.push(match spawn(fill_band, (w, h, view, y0, y1)) {
+                Result::Ok(t) => t,
+                Result::Err(_) => panic "spawn failed",
+            });
+            y0s.push(y0);
+            y1s.push(y1);
+        }
+        i = i + 1;
+    }
+    let j = 0;
+    while j < jobs.len() {
+        match join(jobs[j]) {
+            Result::Ok(band) => {
+                blit_band(px, band, w, y0s[j], y1s[j] - y0s[j]);
+            },
+            Result::Err(_) => panic "join failed",
+        };
+        j = j + 1;
     }
 }
 
@@ -284,7 +371,7 @@ fn main() {
         }
         let view = view_step(frames, hold);
         if should_fill(have_px, frames, every, view, last_view) {
-            fill_mandel(px, bw, bh, view);
+            fill_mandel_parallel(px, bw, bh, view, 2);
             last_view = view;
             have_px = true;
             fills = fills + 1;
