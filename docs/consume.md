@@ -51,7 +51,7 @@ This repo has no tags, so pin a commit with `--rev`. spool records the dep, writ
 
 ```toml
 [module]
-roots = ["./src", ".spool/deps/sdl"]   # only for `use simd::{…}`
+roots = ["./src"]
 
 [ffi]
 search_paths = ["../coil-sdl/native"]
