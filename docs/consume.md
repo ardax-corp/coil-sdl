@@ -1,6 +1,6 @@
 # Consuming coil-sdl
 
-Package name is `sdl`. Put this package's `src/` on `--root` and `use sdl::{…}` resolves here. `extern "sdl"` in `src/sdl.hy` already loads the native library with `dload("sdl")`. Application code does not call `dload`.
+Package name is `sdl`. Put this package's `src/` on `--root` and `use sdl::{…}` resolves here. `extern "sdl"` in `src/sdl.coil` already loads the native library with `dload("sdl")`. Application code does not call `dload`.
 
 ## Sibling checkout
 
@@ -32,7 +32,7 @@ Run the consumer with `--allow-dload sdl` plus a pin or a trusted stem:
 
 ```bash
 coil --root ../coil-sdl/src --ffi-search-path ../coil-sdl/native \
-  --allow-dload sdl --dload-trusted sdl main.hy
+  --allow-dload sdl --dload-trusted sdl main.coil
 ```
 
 `--dload-pin sdl=<sha256 of libsdl.so>` instead of `--dload-trusted sdl` pins the build (`make test` pins the library it builds).

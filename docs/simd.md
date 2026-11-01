@@ -2,7 +2,7 @@
 
 Package-native Mandelbrot fill, same `libsdl` / `dload("sdl")` as present/blit. Not coil-lang HostInvoke. Not P5 Cranelift.
 
-Native sources live in `native/simd/`. Coil wrappers are `src/simd.hy`.
+Native sources live in `native/simd/`. Coil wrappers are `src/simd.coil`.
 
 ## Modes
 
@@ -13,7 +13,7 @@ Native sources live in `native/simd/`. Coil wrappers are `src/simd.hy`.
 
 `backend_name()` / `features()` report the auto backend (`avx2-f32x8`, `sse2-f32x4`, `neon-f32x4`, or `scalar`). Feature bits: `1` SSE2, `2` AVX2, `4` NEON.
 
-View/color match `examples/mandelbrot.hy` (`zoom = 1 + view/100`, 24-iter-style escape, same RGBA palette). Native math is **f32**; Coil `float` may be wider, so Coil pixels are a baseline for FPS/throughput, not a bit-exact oracle. Native scalar vs SIMD checksums match.
+View/color match `examples/mandelbrot.coil` (`zoom = 1 + view/100`, 24-iter-style escape, same RGBA palette). Native math is **f32**; Coil `float` may be wider, so Coil pixels are a baseline for FPS/throughput, not a bit-exact oracle. Native scalar vs SIMD checksums match.
 
 ## Coil API
 
@@ -32,13 +32,13 @@ present_mandel(win, w, h, view, max_iter, mode)?;    // fill + u8 blit
 
 ```bash
 make bench   # native scalar vs SIMD throughput
-coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/simd_bench.hy
-coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/simd_mandel.hy
+coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/simd_bench.coil
+coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/simd_mandel.coil
 # native scalar present path:
-COIL_SDL_SIMD_SCALAR=1 coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/simd_mandel.hy
+COIL_SDL_SIMD_SCALAR=1 coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native examples/simd_mandel.coil
 ```
 
-`examples/simd_bench.hy` times a Coil/CPU scalar Mandelbrot body against `mandel_fill_ns` scalar and SIMD.
+`examples/simd_bench.coil` times a Coil/CPU scalar Mandelbrot body against `mandel_fill_ns` scalar and SIMD.
 
 | Env | Role |
 |-----|------|

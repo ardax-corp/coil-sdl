@@ -4,7 +4,7 @@ Module: `use sdl::{…};` (package name `sdl` from `coil.toml`).
 
 SDL2 window + renderer texture blit lives in this package's `native/` tree. It is not a coil-lang HostInvoke and not a full OpenGL/Vulkan API.
 
-A real window needs a display. Headless CI uses `SDL_VIDEODRIVER=dummy` (also auto-selected when `CI` is set, or when Linux has no `DISPLAY` / `WAYLAND_DISPLAY`). Dummy still exercises create / clear / present / RGBA upload. `make examples-ci` runs `examples/clear_loop.hy`, `examples/mandelbrot.hy`, `examples/simd_mandel.hy`, and `examples/simd_bench.hy` under those same short-run defaults. The Mandelbrot demo skips CPU refill when zoom/center is unchanged (`COIL_SDL_MANDEL_HOLD` default `3` / `COIL_SDL_MANDEL_EVERY`) and still presents every frame. Scalar fill splits the blit into horizontal bands (`COIL_SDL_MANDEL_WORKERS`, default `2`, one band when `CI` is set) with per-band private buffers, then the main thread blit-copies into the present buffer. `make examples-ci` also sets `COIL_SDL_MANDEL_WORKERS=1`.
+A real window needs a display. Headless CI uses `SDL_VIDEODRIVER=dummy` (also auto-selected when `CI` is set, or when Linux has no `DISPLAY` / `WAYLAND_DISPLAY`). Dummy still exercises create / clear / present / RGBA upload. `make examples-ci` runs `examples/clear_loop.coil`, `examples/mandelbrot.coil`, `examples/simd_mandel.coil`, and `examples/simd_bench.coil` under those same short-run defaults. The Mandelbrot demo skips CPU refill when zoom/center is unchanged (`COIL_SDL_MANDEL_HOLD` default `3` / `COIL_SDL_MANDEL_EVERY`) and still presents every frame. Scalar fill splits the blit into horizontal bands (`COIL_SDL_MANDEL_WORKERS`, default `2`, one band when `CI` is set) with per-band private buffers, then the main thread blit-copies into the present buffer. `make examples-ci` also sets `COIL_SDL_MANDEL_WORKERS=1`.
 
 ## Types
 
@@ -78,7 +78,7 @@ Vulkan windows do not create an SDL renderer so coil-vulkan can own the swapchai
 
 ## C ABI (FFI)
 
-Declared in `extern "sdl"` inside `sdl.hy` (`coil_sdl_*`) and `simd.hy` (`coil_simd_*`). Loading the library needs `--allow-dload sdl` and `--dload-pin sdl=SHA256` or `--dload-trusted sdl` (spool passes them from `[ffi] allow` plus `coil.lock` / `trusted = true`; see [consume.md](consume.md)). SIMD API: [simd.md](simd.md).
+Declared in `extern "sdl"` inside `sdl.coil` (`coil_sdl_*`) and `simd.coil` (`coil_simd_*`). Loading the library needs `--allow-dload sdl` and `--dload-pin sdl=SHA256` or `--dload-trusted sdl` (spool passes them from `[ffi] allow` plus `coil.lock` / `trusted = true`; see [consume.md](consume.md)). SIMD API: [simd.md](simd.md).
 
 Coil FFI strings reject interior NULs (`InteriorNul`), so RGBA cannot go over `string`. Arrays / `Vec<byte>` marshal as `ptr`: the VM copies each element to an `int64_t` scratch buffer. `present_rgba` uploads that buffer in one `coil_sdl_rgba_push_n` after `rgba_begin` (then `rgba_finish`). Per-pixel `coil_sdl_rgba_push` stays for native / compatibility. Native callers can also use `coil_sdl_present_rgba(int64_t *pixels, n, w, h)` (same begin/push_n/finish path). `coil_sdl_set_title` is for FPS / status text. `coil_sdl_present_rgba` rejects `w`/`h` above 16384 or a `w*h` overflow, same as `coil_sdl_rgba_begin`. `coil_sdl_poll` returns `COIL_SDL_EV_OTHER` (7) for ignored SDL event types; `COIL_SDL_EV_NONE` (0) is an empty queue only.
 

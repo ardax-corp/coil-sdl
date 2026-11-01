@@ -39,10 +39,10 @@ test: native
 # Soft-skip demos: CI/dummy already exits after a few frames (see examples/).
 # Mandelbrot uses one band: CI coil caps the reactor at 1 worker.
 examples-ci: native
-	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-env --allow-dload sdl $(SDL_PIN) --ffi-search-path native examples/clear_loop.hy
-	CI=true SDL_VIDEODRIVER=dummy COIL_SDL_MANDEL_WORKERS=1 $(COIL) --allow-env --allow-dload sdl $(SDL_PIN) --ffi-search-path native examples/mandelbrot.hy
-	CI=true SDL_VIDEODRIVER=dummy $(COIL) --opt-level none --allow-env --allow-dload sdl $(SDL_PIN) --ffi-search-path native examples/simd_mandel.hy
-	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-env --allow-dload sdl $(SDL_PIN) --ffi-search-path native examples/simd_bench.hy
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-env --allow-dload sdl $(SDL_PIN) --ffi-search-path native examples/clear_loop.coil
+	CI=true SDL_VIDEODRIVER=dummy COIL_SDL_MANDEL_WORKERS=1 $(COIL) --allow-env --allow-dload sdl $(SDL_PIN) --ffi-search-path native examples/mandelbrot.coil
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) --opt-level none --allow-env --allow-dload sdl $(SDL_PIN) --ffi-search-path native examples/simd_mandel.coil
+	CI=true SDL_VIDEODRIVER=dummy $(COIL) --allow-env --allow-dload sdl $(SDL_PIN) --ffi-search-path native examples/simd_bench.coil
 
 clean:
 	$(MAKE) -C native clean
