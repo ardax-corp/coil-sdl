@@ -70,6 +70,7 @@ extern "SDL3" {
     fn SDL_GetWindowFlags(int window) -> int;
     fn SDL_SetWindowFullscreen(int window, bool on) -> bool;
     fn SDL_SetWindowFullscreenMode(int window, int mode_or_null) -> bool;
+    fn SDL_GetWindowFullscreenMode(int window) -> int;
     fn SDL_SetWindowBordered(int window, bool on) -> bool;
     fn SDL_SetWindowResizable(int window, bool on) -> bool;
     fn SDL_ShowWindow(int window) -> bool;

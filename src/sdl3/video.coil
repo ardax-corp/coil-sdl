@@ -17,6 +17,7 @@ use sdl3::sys::SDL_SetWindowPosition;
 use sdl3::sys::SDL_GetWindowFlags;
 use sdl3::sys::SDL_SetWindowFullscreen;
 use sdl3::sys::SDL_SetWindowFullscreenMode;
+use sdl3::sys::SDL_GetWindowFullscreenMode;
 use sdl3::sys::SDL_SetWindowBordered;
 use sdl3::sys::SDL_SetWindowResizable;
 use sdl3::sys::SDL_ShowWindow;
@@ -370,6 +371,12 @@ impl Window {
             return Result::Err("set_fullscreen_mode: no such mode on the display");
         }
         return Sdl::check(ok, "SDL_SetWindowFullscreenMode");
+    }
+
+    /// The exclusive fullscreen mode set, or `None` for borderless
+    /// fullscreen at the desktop's size.
+    pub fn fullscreen_mode() -> Option<DisplayMode> {
+        return DisplayMode::at(SDL_GetWindowFullscreenMode(self.ptr));
     }
 
     pub fn set_bordered(bool on) -> bool {
