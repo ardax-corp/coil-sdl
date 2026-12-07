@@ -1,0 +1,533 @@
+// sdl3::events — the event queue. `Events::poll()` decodes SDL's 128-byte
+// `SDL_Event` into `Event`; `Events::push` queues one as if the OS had sent
+// it (tests, input replays, other threads waking the main loop).
+
+use sdl3::app::Sdl;
+use sdl3::sys::SDL_PollEvent;
+use sdl3::sys::SDL_WaitEventTimeout;
+use sdl3::sys::SDL_PumpEvents;
+use sdl3::sys::SDL_RegisterEvents;
+use sdl3::sys::SDL_PushEvent;
+use sdl3::sys::zeros;
+use sdl3::sys::c_string;
+use sdl3::sys::u8_at;
+use sdl3::sys::u16_at;
+use sdl3::sys::i16_at;
+use sdl3::sys::u32_at;
+use sdl3::sys::i32_at;
+use sdl3::sys::u64_at;
+use sdl3::sys::f32_at;
+use sdl3::sys::put_u8;
+use sdl3::sys::put_u16;
+use sdl3::sys::put_u32;
+use sdl3::sys::put_u64;
+use sdl3::sys::put_f32;
+use sdl3::sys::EVENT_SIZE;
+
+/// `SDL_EventType` values.
+const QUIT: int = 0x100;
+
+const TERMINATING: int = 0x101;
+
+const LOW_MEMORY: int = 0x102;
+
+const WILL_ENTER_BACKGROUND: int = 0x103;
+
+const DID_ENTER_BACKGROUND: int = 0x104;
+
+const WILL_ENTER_FOREGROUND: int = 0x105;
+
+const DID_ENTER_FOREGROUND: int = 0x106;
+
+const LOCALE_CHANGED: int = 0x107;
+
+const SYSTEM_THEME_CHANGED: int = 0x108;
+
+const DISPLAY_FIRST: int = 0x151;
+
+const DISPLAY_ORIENTATION: int = 0x151;
+
+const DISPLAY_ADDED: int = 0x152;
+
+const DISPLAY_REMOVED: int = 0x153;
+
+const DISPLAY_MOVED: int = 0x154;
+
+const DISPLAY_DESKTOP_MODE_CHANGED: int = 0x155;
+
+const DISPLAY_CURRENT_MODE_CHANGED: int = 0x156;
+
+const DISPLAY_CONTENT_SCALE_CHANGED: int = 0x157;
+
+const DISPLAY_LAST: int = 0x15f;
+
+const WINDOW_FIRST: int = 0x202;
+
+const WINDOW_SHOWN: int = 0x202;
+
+const WINDOW_HIDDEN: int = 0x203;
+
+const WINDOW_EXPOSED: int = 0x204;
+
+const WINDOW_MOVED: int = 0x205;
+
+const WINDOW_RESIZED: int = 0x206;
+
+const WINDOW_PIXEL_SIZE_CHANGED: int = 0x207;
+
+const WINDOW_METAL_VIEW_RESIZED: int = 0x208;
+
+const WINDOW_MINIMIZED: int = 0x209;
+
+const WINDOW_MAXIMIZED: int = 0x20a;
+
+const WINDOW_RESTORED: int = 0x20b;
+
+const WINDOW_MOUSE_ENTER: int = 0x20c;
+
+const WINDOW_MOUSE_LEAVE: int = 0x20d;
+
+const WINDOW_FOCUS_GAINED: int = 0x20e;
+
+const WINDOW_FOCUS_LOST: int = 0x20f;
+
+const WINDOW_CLOSE_REQUESTED: int = 0x210;
+
+const WINDOW_HIT_TEST: int = 0x211;
+
+const WINDOW_ICCPROF_CHANGED: int = 0x212;
+
+const WINDOW_DISPLAY_CHANGED: int = 0x213;
+
+const WINDOW_DISPLAY_SCALE_CHANGED: int = 0x214;
+
+const WINDOW_SAFE_AREA_CHANGED: int = 0x215;
+
+const WINDOW_OCCLUDED: int = 0x216;
+
+const WINDOW_ENTER_FULLSCREEN: int = 0x217;
+
+const WINDOW_LEAVE_FULLSCREEN: int = 0x218;
+
+const WINDOW_DESTROYED: int = 0x219;
+
+const WINDOW_LAST: int = 0x2ff;
+
+const KEY_DOWN: int = 0x300;
+
+const KEY_UP: int = 0x301;
+
+const TEXT_EDITING: int = 0x302;
+
+const TEXT_INPUT: int = 0x303;
+
+const KEYMAP_CHANGED: int = 0x304;
+
+const MOUSE_MOTION: int = 0x400;
+
+const MOUSE_BUTTON_DOWN: int = 0x401;
+
+const MOUSE_BUTTON_UP: int = 0x402;
+
+const MOUSE_WHEEL: int = 0x403;
+
+const MOUSE_ADDED: int = 0x404;
+
+const MOUSE_REMOVED: int = 0x405;
+
+const GAMEPAD_AXIS_MOTION: int = 0x650;
+
+const GAMEPAD_BUTTON_DOWN: int = 0x651;
+
+const GAMEPAD_BUTTON_UP: int = 0x652;
+
+const GAMEPAD_ADDED: int = 0x653;
+
+const GAMEPAD_REMOVED: int = 0x654;
+
+const GAMEPAD_REMAPPED: int = 0x655;
+
+const DROP_FILE: int = 0x1000;
+
+const DROP_TEXT: int = 0x1001;
+
+const DROP_BEGIN: int = 0x1002;
+
+const DROP_COMPLETE: int = 0x1003;
+
+const DROP_POSITION: int = 0x1004;
+
+const USER: int = 0x8000;
+
+/// One event. Windows are named by id (`Window::id`, `Window::from_id`);
+/// gamepads by joystick id (`Gamepad::open`). Mouse positions are in
+/// window coordinates, as SDL3 reports them (floats).
+enum Event {
+    Quit,
+    /// The OS is ending the app (mobile); save now.
+    Terminating,
+    /// Window event: kind (`WINDOW_*` above), window id, data1, data2
+    /// (size for RESIZED / PIXEL_SIZE_CHANGED, position for MOVED, the
+    /// display id for DISPLAY_CHANGED).
+    Window(int, int, int, int),
+    /// Display event: kind (`DISPLAY_*`), display id, data1.
+    Display(int, int, int),
+    /// Window id, scancode, keycode, modifiers (`KMOD_*`), repeat.
+    KeyDown(int, int, int, int, bool),
+    /// Window id, scancode, keycode, modifiers.
+    KeyUp(int, int, int, int),
+    /// Window id, typed text (UTF-8, after the layout and any input method).
+    TextInput(int, string),
+    /// Window id, composition text, cursor start, length.
+    TextEditing(int, string, int, int),
+    /// Window id, mouse id, x, y, dx, dy.
+    MouseMotion(int, int, float, float, float, float),
+    /// Window id, mouse id, button (`BUTTON_*`), clicks, x, y.
+    MouseDown(int, int, int, int, float, float),
+    MouseUp(int, int, int, int, float, float),
+    /// Window id, mouse id, x, y (+y away from the user; already corrected
+    /// for "natural" scrolling), mouse x, mouse y, and x and y in whole
+    /// steps (SDL accumulates fractional touchpad motion into these).
+    MouseWheel(int, int, float, float, float, float, int, int),
+    /// Joystick id.
+    GamepadAdded(int),
+    GamepadRemoved(int),
+    GamepadRemapped(int),
+    /// Joystick id, axis, value -32768..32767.
+    GamepadAxis(int, int, int),
+    /// Joystick id, button.
+    GamepadDown(int, int),
+    GamepadUp(int, int),
+    /// Window id, path.
+    DropFile(int, string),
+    /// Window id, text.
+    DropText(int, string),
+    /// An app event (`Events::register`): type, window id, code, data1, data2.
+    User(int, int, int, int, int),
+    /// Anything else, by `SDL_EventType`.
+    Other(int),
+}
+
+/// The event queue (every function is static).
+class Events {}
+
+impl Events {
+    /// Next pending event, or `None` when the queue is empty.
+    pub static fn poll() -> Option<Event> {
+        let b = zeros(EVENT_SIZE);
+        if !SDL_PollEvent(b) {
+            return Option::None;
+        }
+        return Option::Some(Events::decode(b));
+    }
+
+    /// Next event, waiting up to `ms` milliseconds (-1: for ever).
+    pub static fn wait(int ms) -> Option<Event> {
+        let b = zeros(EVENT_SIZE);
+        if !SDL_WaitEventTimeout(b, ms) {
+            return Option::None;
+        }
+        return Option::Some(Events::decode(b));
+    }
+
+    /// Gathers input from the OS without taking events off the queue
+    /// (`poll` does it too).
+    pub static fn pump() {
+        SDL_PumpEvents();
+    }
+
+    /// `n` event types of the app's own, the first one returned (for
+    /// `Event::User` and `push_user`), or -1 when SDL has run out.
+    pub static fn register(int n) -> int {
+        let t = SDL_RegisterEvents(n) & 0xffffffff;
+        return if t == 0 || t == 0xffffffff {
+            -1
+        } else {
+            t
+        };
+    }
+
+    /// Decodes an `SDL_Event` (128 bytes).
+    pub static fn decode(Vec<byte> b) -> Event {
+        let t = u32_at(b, 0);
+        if t == QUIT {
+            return Event::Quit;
+        }
+        if t == TERMINATING {
+            return Event::Terminating;
+        }
+        if t >= WINDOW_FIRST && t <= WINDOW_LAST {
+            return Event::Window(t, u32_at(b, 16), i32_at(b, 20), i32_at(b, 24));
+        }
+        if t >= DISPLAY_FIRST && t <= DISPLAY_LAST {
+            return Event::Display(t, u32_at(b, 16), i32_at(b, 20));
+        }
+        if t == KEY_DOWN {
+            return Event::KeyDown(
+                u32_at(b, 16),
+                u32_at(b, 24),
+                u32_at(b, 28),
+                u16_at(b, 32),
+                u8_at(b, 37) != 0,
+            );
+        }
+        if t == KEY_UP {
+            return Event::KeyUp(u32_at(b, 16), u32_at(b, 24), u32_at(b, 28), u16_at(b, 32));
+        }
+        if t == TEXT_INPUT {
+            return Event::TextInput(u32_at(b, 16), c_string(u64_at(b, 24)));
+        }
+        if t == TEXT_EDITING {
+            return Event::TextEditing(
+                u32_at(b, 16),
+                c_string(u64_at(b, 24)),
+                i32_at(b, 32),
+                i32_at(b, 36),
+            );
+        }
+        if t == MOUSE_MOTION {
+            return Event::MouseMotion(
+                u32_at(b, 16),
+                u32_at(b, 20),
+                f32_at(b, 28),
+                f32_at(b, 32),
+                f32_at(b, 36),
+                f32_at(b, 40),
+            );
+        }
+        if t == MOUSE_BUTTON_DOWN || t == MOUSE_BUTTON_UP {
+            let w = u32_at(b, 16);
+            let m = u32_at(b, 20);
+            let button = u8_at(b, 24);
+            let clicks = u8_at(b, 26);
+            let x = f32_at(b, 28);
+            let y = f32_at(b, 32);
+            return if t == MOUSE_BUTTON_DOWN {
+                Event::MouseDown(w, m, button, clicks, x, y)
+            } else {
+                Event::MouseUp(w, m, button, clicks, x, y)
+            };
+        }
+        if t == MOUSE_WHEEL {
+            let flip = u32_at(b, 32) == 1;
+            let fx = f32_at(b, 24);
+            let fy = f32_at(b, 28);
+            let ix = i32_at(b, 44);
+            let iy = i32_at(b, 48);
+            if flip {
+                fx = -fx;
+                fy = -fy;
+                ix = -ix;
+                iy = -iy;
+            }
+            return Event::MouseWheel(
+                u32_at(b, 16),
+                u32_at(b, 20),
+                fx,
+                fy,
+                f32_at(b, 36),
+                f32_at(b, 40),
+                ix,
+                iy,
+            );
+        }
+        if t == GAMEPAD_ADDED {
+            return Event::GamepadAdded(u32_at(b, 16));
+        }
+        if t == GAMEPAD_REMOVED {
+            return Event::GamepadRemoved(u32_at(b, 16));
+        }
+        if t == GAMEPAD_REMAPPED {
+            return Event::GamepadRemapped(u32_at(b, 16));
+        }
+        if t == GAMEPAD_AXIS_MOTION {
+            return Event::GamepadAxis(u32_at(b, 16), u8_at(b, 20), i16_at(b, 24));
+        }
+        if t == GAMEPAD_BUTTON_DOWN {
+            return Event::GamepadDown(u32_at(b, 16), u8_at(b, 20));
+        }
+        if t == GAMEPAD_BUTTON_UP {
+            return Event::GamepadUp(u32_at(b, 16), u8_at(b, 20));
+        }
+        if t == DROP_FILE {
+            return Event::DropFile(u32_at(b, 16), c_string(u64_at(b, 40)));
+        }
+        if t == DROP_TEXT {
+            return Event::DropText(u32_at(b, 16), c_string(u64_at(b, 40)));
+        }
+        if t >= USER && t < 0xffff {
+            return Event::User(t, u32_at(b, 16), i32_at(b, 20), u64_at(b, 24), u64_at(b, 32));
+        }
+        return Event::Other(t);
+    }
+
+    /// Encodes `e` as an `SDL_Event`; None for events SDL can't take from
+    /// the app (text and drops carry pointers SDL would not own).
+    pub static fn encode(Event e) -> Option<Vec<byte>> {
+        let b = zeros(EVENT_SIZE);
+        let ok = match e {
+            Event::Quit => ev_head(b, QUIT, 0),
+            Event::Terminating => ev_head(b, TERMINATING, 0),
+            Event::Window(kind, w, d1, d2) => {
+                ev_head(b, kind, w);
+                put_u32(b, 20, d1);
+                put_u32(b, 24, d2);
+                true
+            },
+            Event::Display(kind, d, d1) => {
+                ev_head(b, kind, d);
+                put_u32(b, 20, d1);
+                true
+            },
+            Event::KeyDown(
+                w,
+                sc,
+                key,
+                mods,
+                repeat,
+            ) => {
+                ev_key(b, KEY_DOWN, w, sc, key, mods);
+                put_u8(b, 36, 1);
+                put_u8(
+                    b,
+                    37,
+                    if repeat {
+                        1
+                    } else {
+                        0
+                    },
+                );
+                true
+            },
+            Event::KeyUp(w, sc, key, mods) => ev_key(b, KEY_UP, w, sc, key, mods),
+            Event::MouseMotion(
+                w,
+                m,
+                x,
+                y,
+                dx,
+                dy,
+            ) => {
+                ev_head(b, MOUSE_MOTION, w);
+                put_u32(b, 20, m);
+                put_f32(b, 28, x);
+                put_f32(b, 32, y);
+                put_f32(b, 36, dx);
+                put_f32(b, 40, dy);
+                true
+            },
+            Event::MouseDown(
+                w,
+                m,
+                button,
+                clicks,
+                x,
+                y,
+            ) => ev_button(b, MOUSE_BUTTON_DOWN, w, m, button, clicks, x, y),
+            Event::MouseUp(
+                w,
+                m,
+                button,
+                clicks,
+                x,
+                y,
+            ) => ev_button(b, MOUSE_BUTTON_UP, w, m, button, clicks, x, y),
+            Event::MouseWheel(
+                w,
+                m,
+                x,
+                y,
+                mx,
+                my,
+                ix,
+                iy,
+            ) => {
+                ev_head(b, MOUSE_WHEEL, w);
+                put_u32(b, 20, m);
+                put_f32(b, 24, x);
+                put_f32(b, 28, y);
+                put_f32(b, 36, mx);
+                put_f32(b, 40, my);
+                put_u32(b, 44, ix);
+                put_u32(b, 48, iy);
+                true
+            },
+            Event::GamepadAdded(id) => ev_head(b, GAMEPAD_ADDED, id),
+            Event::GamepadRemoved(id) => ev_head(b, GAMEPAD_REMOVED, id),
+            Event::GamepadRemapped(id) => ev_head(b, GAMEPAD_REMAPPED, id),
+            Event::GamepadAxis(id, axis, value) => {
+                ev_head(b, GAMEPAD_AXIS_MOTION, id);
+                put_u8(b, 20, axis);
+                put_u16(b, 24, value);
+                true
+            },
+            Event::GamepadDown(id, button) => {
+                ev_head(b, GAMEPAD_BUTTON_DOWN, id);
+                put_u8(b, 20, button);
+                put_u8(b, 21, 1);
+                true
+            },
+            Event::GamepadUp(id, button) => {
+                ev_head(b, GAMEPAD_BUTTON_UP, id);
+                put_u8(b, 20, button);
+                true
+            },
+            Event::User(
+                t,
+                w,
+                code,
+                d1,
+                d2,
+            ) => {
+                ev_head(b, t, w);
+                put_u32(b, 20, code);
+                put_u64(b, 24, d1);
+                put_u64(b, 32, d2);
+                true
+            },
+            default => false,
+        };
+        if !ok {
+            return Option::None;
+        }
+        return Option::Some(b);
+    }
+
+    /// Queues `e` (thread safe). Text input and drops can't be pushed:
+    /// carry them in a `User` event of the app's own.
+    pub static fn push(Event e) -> Result<(), string> {
+        return match Events::encode(e) {
+            Option::Some(b) => Sdl::check(SDL_PushEvent(b), "SDL_PushEvent"),
+            Option::None => Result::Err("Events::push: SDL can't take this event from the app"),
+        };
+    }
+}
+
+fn ev_head(Vec<byte> b, int t, int id) -> bool {
+    put_u32(b, 0, t);
+    put_u32(b, 16, id);
+    return true;
+}
+
+fn ev_key(Vec<byte> b, int t, int w, int sc, int key, int mods) -> bool {
+    ev_head(b, t, w);
+    put_u32(b, 24, sc);
+    put_u32(b, 28, key);
+    put_u16(b, 32, mods);
+    return true;
+}
+
+fn ev_button(Vec<byte> b, int t, int w, int m, int button, int clicks, float x, float y) -> bool {
+    ev_head(b, t, w);
+    put_u32(b, 20, m);
+    put_u8(b, 24, button);
+    put_u8(b, 25, if t == MOUSE_BUTTON_DOWN {
+        1
+    } else {
+        0
+    });
+    put_u8(b, 26, clicks);
+    put_f32(b, 28, x);
+    put_f32(b, 32, y);
+    return true;
+}

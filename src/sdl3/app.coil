@@ -1,0 +1,208 @@
+// sdl3::app — starting and stopping SDL, errors, hints, version, time,
+// paths and the machine. Errors are SDL's own message (`SDL_GetError`).
+
+use string::format;
+use sdl3::sys::{SDL_Init, SDL_Quit, SDL_InitSubSystem, SDL_QuitSubSystem, SDL_WasInit, SDL_GetError, SDL_ClearError, SDL_SetHint, SDL_GetHint, SDL_GetVersion, SDL_GetRevision, SDL_GetPlatform, SDL_SetAppMetadata, SDL_GetCurrentVideoDriver, SDL_setenv_unsafe, SDL_getenv, SDL_GetTicksNS, SDL_GetPerformanceCounter, SDL_GetPerformanceFrequency, SDL_DelayNS, SDL_GetNumLogicalCPUCores, SDL_GetSystemRAM, SDL_GetBasePath, SDL_GetPrefPath, SDL_OpenURL, SDL_ShowSimpleMessageBox, SDL_LoadObject, SDL_LoadFunction, c_string, take_c_string};
+
+/// `SDL_Init` flags.
+const INIT_AUDIO: int = 0x10;
+
+const INIT_VIDEO: int = 0x20;
+
+const INIT_JOYSTICK: int = 0x200;
+
+const INIT_HAPTIC: int = 0x1000;
+
+const INIT_GAMEPAD: int = 0x2000;
+
+const INIT_EVENTS: int = 0x4000;
+
+const INIT_SENSOR: int = 0x8000;
+
+/// Message box flags.
+const MESSAGE_ERROR: int = 0x10;
+
+const MESSAGE_WARNING: int = 0x20;
+
+const MESSAGE_INFORMATION: int = 0x40;
+
+/// SDL as a whole: every function is static (`Sdl::init(INIT_VIDEO)`).
+class Sdl {}
+
+impl Sdl {
+    /// SDL's message for the last error on this thread.
+    pub static fn error() -> string {
+        return SDL_GetError();
+    }
+
+    pub static fn clear_error() {
+        let _ = SDL_ClearError();
+    }
+
+    /// `Ok` for `ok`, else SDL's error prefixed with `what`.
+    pub static fn check(bool ok, string what) -> Result<(), string> {
+        if ok {
+            return Result::Ok(());
+        }
+        return Result::Err(what + ": " + SDL_GetError());
+    }
+
+    /// Starts the subsystems in `flags` (`VIDEO | GAMEPAD`, ...). Calls nest:
+    /// each subsystem stays up until as many `quit_subsystem`s (or `quit`).
+    pub static fn init(int flags) -> Result<(), string> {
+        return Sdl::check(SDL_Init(flags), "SDL_Init");
+    }
+
+    pub static fn init_subsystem(int flags) -> Result<(), string> {
+        return Sdl::check(SDL_InitSubSystem(flags), "SDL_InitSubSystem");
+    }
+
+    pub static fn quit_subsystem(int flags) {
+        SDL_QuitSubSystem(flags);
+    }
+
+    /// Which of `flags` are running.
+    pub static fn was_init(int flags) -> int {
+        return SDL_WasInit(flags) & 0xffffffff;
+    }
+
+    /// Shuts everything down; `init` may be called again afterwards.
+    pub static fn quit() {
+        SDL_Quit();
+    }
+
+    /// Sets a hint (`SDL_HINT_*`'s string, e.g. "SDL_VIDEO_DRIVER"). Hints
+    /// that change start-up must come before `init`.
+    pub static fn set_hint(string name, string value) -> bool {
+        return SDL_SetHint(name, value);
+    }
+
+    /// A hint's value, "" when unset.
+    pub static fn hint(string name) -> string {
+        return c_string(SDL_GetHint(name));
+    }
+
+    /// Name, version and reverse-domain id shown by the OS (audio mixers,
+    /// about boxes). Before `init`.
+    pub static fn set_app_metadata(string name, string version, string id) -> bool {
+        return SDL_SetAppMetadata(name, version, id);
+    }
+
+    /// The linked SDL's version as major * 1000000 + minor * 1000 + patch.
+    pub static fn version() -> int {
+        return SDL_GetVersion();
+    }
+
+    /// The version as "3.4.22".
+    pub static fn version_text() -> string {
+        let v = SDL_GetVersion();
+        return format("%i.%i.%i", v / 1000000, (v / 1000) % 1000, v % 1000);
+    }
+
+    pub static fn revision() -> string {
+        return SDL_GetRevision();
+    }
+
+    /// "Linux", "Windows", "macOS", ...
+    pub static fn platform() -> string {
+        return SDL_GetPlatform();
+    }
+
+    /// The running video driver ("x11", "wayland", "windows", "dummy", ...),
+    /// "" before the video subsystem starts.
+    pub static fn video_driver() -> string {
+        return c_string(SDL_GetCurrentVideoDriver());
+    }
+
+    /// Sets an environment variable (not thread safe: before other threads
+    /// read the environment).
+    pub static fn set_env(string name, string value) -> bool {
+        return SDL_setenv_unsafe(name, value, 1) == 0;
+    }
+
+    /// An environment variable, "" when unset.
+    pub static fn env(string name) -> string {
+        return c_string(SDL_getenv(name));
+    }
+
+    /// Nanoseconds since SDL started.
+    pub static fn ticks_ns() -> int {
+        return SDL_GetTicksNS();
+    }
+
+    /// The high-resolution counter and its ticks a second.
+    pub static fn performance_counter() -> int {
+        return SDL_GetPerformanceCounter();
+    }
+
+    pub static fn performance_frequency() -> int {
+        return SDL_GetPerformanceFrequency();
+    }
+
+    pub static fn delay_ns(int ns) {
+        if ns > 0 {
+            SDL_DelayNS(ns);
+        }
+    }
+
+    pub static fn delay_ms(int ms) {
+        Sdl::delay_ns(ms * 1000000);
+    }
+
+    /// Logical CPU cores.
+    pub static fn cpu_count() -> int {
+        return SDL_GetNumLogicalCPUCores();
+    }
+
+    /// System RAM in MiB.
+    pub static fn system_ram_mib() -> int {
+        return SDL_GetSystemRAM();
+    }
+
+    /// The executable's folder, with a trailing separator ("" if unknown).
+    pub static fn base_path() -> string {
+        return c_string(SDL_GetBasePath());
+    }
+
+    /// The per-user folder for `org`/`app`'s files, created if missing, with a
+    /// trailing separator: `~/.local/share/<org>/<app>/` on Linux,
+    /// `%APPDATA%\<org>\<app>\` on Windows. "" on failure.
+    pub static fn pref_path(string org, string app) -> string {
+        return take_c_string(SDL_GetPrefPath(org, app));
+    }
+
+    pub static fn open_url(string url) -> Result<(), string> {
+        return Sdl::check(SDL_OpenURL(url), "SDL_OpenURL");
+    }
+
+    /// A modal message box (works before `init`). `window` 0 for none.
+    pub static fn message_box(
+        int flags,
+        string title,
+        string message,
+        int window,
+    ) -> Result<(), string> {
+        return Sdl::check(
+            SDL_ShowSimpleMessageBox(flags, title, message, window),
+            "SDL_ShowSimpleMessageBox",
+        );
+    }
+
+    /// The address of SDL's own function `name`, for native code that calls
+    /// SDL through a pointer it was given (0 if not found). The library is the
+    /// one this process already loaded, so the address is the same function
+    /// these bindings call.
+    pub static fn sdl_function(string name) -> int {
+        let names = ["libSDL3.so.0", "SDL3.dll", "libSDL3.0.dylib", "libSDL3.so"];
+        for lib in names {
+            let h = SDL_LoadObject(lib);
+            if h != 0 {
+                let f = SDL_LoadFunction(h, name);
+                if f != 0 {
+                    return f;
+                }
+            }
+        }
+        return 0;
+    }
+}

@@ -1,0 +1,163 @@
+// sdl3::gamepad — game controllers in the standard (Xbox-named) layout.
+
+use sdl3::app::Sdl;
+use sdl3::sys::SDL_GetGamepads;
+use sdl3::sys::SDL_IsGamepad;
+use sdl3::sys::SDL_OpenGamepad;
+use sdl3::sys::SDL_CloseGamepad;
+use sdl3::sys::SDL_GetGamepadFromID;
+use sdl3::sys::SDL_GetGamepadID;
+use sdl3::sys::SDL_GetGamepadName;
+use sdl3::sys::SDL_GetGamepadNameForID;
+use sdl3::sys::SDL_GetGamepadType;
+use sdl3::sys::SDL_GamepadConnected;
+use sdl3::sys::SDL_GetGamepadAxis;
+use sdl3::sys::SDL_GetGamepadButton;
+use sdl3::sys::SDL_RumbleGamepad;
+use sdl3::sys::SDL_AddGamepadMapping;
+use sdl3::sys::zeros;
+use sdl3::sys::take_u32_array;
+use sdl3::sys::u32_at;
+use sdl3::sys::c_string;
+use sdl3::sys::s32;
+
+/// Buttons (`SDL_GamepadButton`). SOUTH is A on an Xbox pad, cross on a
+/// PlayStation one.
+const BUTTON_SOUTH: int = 0;
+
+const BUTTON_EAST: int = 1;
+
+const BUTTON_WEST: int = 2;
+
+const BUTTON_NORTH: int = 3;
+
+const BUTTON_BACK: int = 4;
+
+const BUTTON_GUIDE: int = 5;
+
+const BUTTON_START: int = 6;
+
+const BUTTON_LEFT_STICK: int = 7;
+
+const BUTTON_RIGHT_STICK: int = 8;
+
+const BUTTON_LEFT_SHOULDER: int = 9;
+
+const BUTTON_RIGHT_SHOULDER: int = 10;
+
+const BUTTON_DPAD_UP: int = 11;
+
+const BUTTON_DPAD_DOWN: int = 12;
+
+const BUTTON_DPAD_LEFT: int = 13;
+
+const BUTTON_DPAD_RIGHT: int = 14;
+
+const BUTTON_MISC1: int = 15;
+
+const BUTTON_TOUCHPAD: int = 20;
+
+/// Axes (`SDL_GamepadAxis`): sticks -32768..32767 (+y down), triggers 0..32767.
+const AXIS_LEFTX: int = 0;
+
+const AXIS_LEFTY: int = 1;
+
+const AXIS_RIGHTX: int = 2;
+
+const AXIS_RIGHTY: int = 3;
+
+const AXIS_LEFT_TRIGGER: int = 4;
+
+const AXIS_RIGHT_TRIGGER: int = 5;
+
+/// An open gamepad. `close()` (or the finalizer) closes it.
+class Gamepad {
+    pub ptr: int,
+    /// The joystick id its events carry.
+    pub id: int,
+}
+
+impl Gamepad {
+    /// The joystick ids of the connected gamepads.
+    pub static fn connected_ids() -> Vec<int> {
+        let c = zeros(4);
+        let p = SDL_GetGamepads(c);
+        return take_u32_array(p, u32_at(c, 0));
+    }
+
+    /// Whether joystick `id` is a gamepad SDL knows the layout of.
+    pub static fn is_gamepad(int id) -> bool {
+        return SDL_IsGamepad(id);
+    }
+
+    pub static fn name_for_id(int id) -> string {
+        return c_string(SDL_GetGamepadNameForID(id));
+    }
+
+    /// Opens joystick `id` (from `connected_ids` or a GamepadAdded event).
+    pub static fn open(int id) -> Result<Gamepad, string> {
+        let p = SDL_OpenGamepad(id);
+        if p == 0 {
+            return Result::Err("SDL_OpenGamepad: " + Sdl::error());
+        }
+        return Result::Ok(new Gamepad(p, id));
+    }
+
+    /// The already open gamepad of joystick `id`, if any (not owned: its
+    /// `close` closes the one opened first).
+    pub static fn from_id(int id) -> Option<Gamepad> {
+        let p = SDL_GetGamepadFromID(id);
+        if p == 0 {
+            return Option::None;
+        }
+        return Option::Some(new Gamepad(p, id));
+    }
+
+    /// Adds an SDL_GameControllerDB mapping line: 1 added, 0 updated, -1 error.
+    pub static fn add_mapping(string mapping) -> int {
+        return s32(SDL_AddGamepadMapping(mapping));
+    }
+
+    fn drop() {
+        self.close();
+    }
+
+    pub fn close() {
+        if self.ptr != 0 {
+            SDL_CloseGamepad(self.ptr);
+            self.ptr = 0;
+        }
+    }
+
+    pub fn name() -> string {
+        return c_string(SDL_GetGamepadName(self.ptr));
+    }
+
+    /// `SDL_GamepadType` (1 standard, 2 Xbox 360, 3 Xbox One, 4..6 PS3..PS5, ...).
+    pub fn kind() -> int {
+        return SDL_GetGamepadType(self.ptr);
+    }
+
+    pub fn connected() -> bool {
+        return SDL_GamepadConnected(self.ptr);
+    }
+
+    /// Axis value -32768..32767.
+    pub fn axis(int axis) -> int {
+        let v = SDL_GetGamepadAxis(self.ptr, axis) & 0xffff;
+        return if v >= 0x8000 {
+            v - 0x10000
+        } else {
+            v
+        };
+    }
+
+    pub fn button(int button) -> bool {
+        return SDL_GetGamepadButton(self.ptr, button);
+    }
+
+    /// Rumbles the low and high frequency motors (0..65535) for `ms`.
+    pub fn rumble(int low, int high, int ms) -> bool {
+        return SDL_RumbleGamepad(self.ptr, low, high, ms);
+    }
+}

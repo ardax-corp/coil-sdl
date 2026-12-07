@@ -1,0 +1,150 @@
+// sdl3::audio — playback through an SDL audio stream. The app (or native
+// code given `ptr` and `Sdl::sdl_function("SDL_PutAudioStreamData")`) puts
+// samples in; SDL converts them to the device's format and plays them.
+
+use ffi::types::Bytes;
+use sdl3::app::Sdl;
+use sdl3::app::INIT_AUDIO;
+use sdl3::sys::SDL_GetCurrentAudioDriver;
+use sdl3::sys::SDL_OpenAudioDeviceStream;
+use sdl3::sys::SDL_GetAudioDeviceFormat;
+use sdl3::sys::SDL_GetAudioStreamDevice;
+use sdl3::sys::SDL_ResumeAudioStreamDevice;
+use sdl3::sys::SDL_PauseAudioStreamDevice;
+use sdl3::sys::SDL_AudioStreamDevicePaused;
+use sdl3::sys::SDL_PutAudioStreamData;
+use sdl3::sys::SDL_GetAudioStreamQueued;
+use sdl3::sys::SDL_ClearAudioStream;
+use sdl3::sys::SDL_DestroyAudioStream;
+use sdl3::sys::zeros;
+use sdl3::sys::put_u32;
+use sdl3::sys::u32_at;
+use sdl3::sys::i32_at;
+use sdl3::sys::c_string;
+use sdl3::sys::s32;
+
+/// Sample formats (`SDL_AudioFormat`).
+const AUDIO_U8: int = 0x0008;
+
+const AUDIO_S8: int = 0x8008;
+
+const AUDIO_S16: int = 0x8010;
+
+const AUDIO_S32: int = 0x8020;
+
+const AUDIO_F32: int = 0x8120;
+
+/// The default playback device.
+const DEFAULT_PLAYBACK: int = 0xffffffff;
+
+/// A format: sample format, channels, frames a second.
+class AudioSpec {
+    pub format: int,
+    pub channels: int,
+    pub freq: int,
+}
+
+impl AudioSpec {
+    pub fn encode() -> Vec<byte> {
+        let b = zeros(12);
+        put_u32(b, 0, self.format);
+        put_u32(b, 4, self.channels);
+        put_u32(b, 8, self.freq);
+        return b;
+    }
+}
+
+/// A playback stream on a device: what goes in is in `spec`.
+class AudioStream {
+    /// The `SDL_AudioStream *` (0 once closed): what native code takes.
+    pub ptr: int,
+    pub spec: AudioSpec,
+}
+
+impl AudioStream {
+    /// The running audio driver ("pulseaudio", "pipewire", "wasapi", "dummy", ...).
+    pub static fn driver() -> string {
+        return c_string(SDL_GetCurrentAudioDriver());
+    }
+
+    /// The device's own format and its buffer size in frames.
+    pub static fn device_format(int device) -> Result<AudioSpec, string> {
+        let b = zeros(12);
+        let frames = zeros(4);
+        if !SDL_GetAudioDeviceFormat(device, b, frames) {
+            return Result::Err("SDL_GetAudioDeviceFormat: " + Sdl::error());
+        }
+        return Result::Ok(new AudioSpec(u32_at(b, 0), i32_at(b, 4), i32_at(b, 8)));
+    }
+
+    /// Opens the default playback device with a stream taking `spec`
+    /// (starts the audio subsystem if needed). The device starts paused:
+    /// `resume()` once there is something to play.
+    pub static fn open_playback(AudioSpec spec) -> Result<AudioStream, string> {
+        return AudioStream::open_playback_with_callback(spec, 0, 0);
+    }
+
+    /// The same, with a native `SDL_AudioStreamCallback` at address
+    /// `callback` (0: none) that SDL calls on its audio thread, with
+    /// `userdata`, whenever the stream wants more data. That is how native
+    /// code (a mixer) feeds the device without a thread of its own: it puts
+    /// data with `SDL_PutAudioStreamData` (`Sdl::sdl_function`).
+    pub static fn open_playback_with_callback(
+        AudioSpec spec,
+        int callback,
+        int userdata,
+    ) -> Result<AudioStream, string> {
+        Sdl::init_subsystem(INIT_AUDIO)?;
+        let p = SDL_OpenAudioDeviceStream(DEFAULT_PLAYBACK, spec.encode(), callback, userdata);
+        if p == 0 {
+            return Result::Err("SDL_OpenAudioDeviceStream: " + Sdl::error());
+        }
+        return Result::Ok(new AudioStream(p, spec));
+    }
+
+    fn drop() {
+        self.close();
+    }
+
+    /// Stops playback and closes the device.
+    pub fn close() {
+        if self.ptr != 0 {
+            SDL_DestroyAudioStream(self.ptr);
+            self.ptr = 0;
+        }
+    }
+
+    pub fn resume() -> bool {
+        return SDL_ResumeAudioStreamDevice(self.ptr);
+    }
+
+    pub fn pause() -> bool {
+        return SDL_PauseAudioStreamDevice(self.ptr);
+    }
+
+    pub fn paused() -> bool {
+        return SDL_AudioStreamDevicePaused(self.ptr);
+    }
+
+    /// Queues `data` (whole frames in `spec`'s format).
+    pub fn put(Vec<byte> data) -> Result<(), string> {
+        return Sdl::check(
+            SDL_PutAudioStreamData(self.ptr, data, data.len()),
+            "SDL_PutAudioStreamData",
+        );
+    }
+
+    /// Bytes queued and not yet played.
+    pub fn queued() -> int {
+        return s32(SDL_GetAudioStreamQueued(self.ptr));
+    }
+
+    pub fn clear() -> bool {
+        return SDL_ClearAudioStream(self.ptr);
+    }
+
+    /// The device id the stream plays on.
+    pub fn device() -> int {
+        return SDL_GetAudioStreamDevice(self.ptr) & 0xffffffff;
+    }
+}

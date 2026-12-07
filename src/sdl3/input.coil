@@ -1,0 +1,245 @@
+// sdl3::input — keyboard, mouse, cursors and the clipboard.
+
+use sdl3::app::Sdl;
+use sdl3::sys::SDL_GetKeyboardState;
+use sdl3::sys::SDL_GetModState;
+use sdl3::sys::SDL_GetScancodeName;
+use sdl3::sys::SDL_GetScancodeFromName;
+use sdl3::sys::SDL_GetKeyFromScancode;
+use sdl3::sys::SDL_GetKeyName;
+use sdl3::sys::SDL_GetMouseState;
+use sdl3::sys::SDL_GetGlobalMouseState;
+use sdl3::sys::SDL_GetRelativeMouseState;
+use sdl3::sys::SDL_WarpMouseInWindow;
+use sdl3::sys::SDL_CreateSystemCursor;
+use sdl3::sys::SDL_SetCursor;
+use sdl3::sys::SDL_DestroyCursor;
+use sdl3::sys::SDL_ShowCursor;
+use sdl3::sys::SDL_HideCursor;
+use sdl3::sys::SDL_CursorVisible;
+use sdl3::sys::SDL_SetClipboardText;
+use sdl3::sys::SDL_GetClipboardText;
+use sdl3::sys::SDL_HasClipboardText;
+use sdl3::sys::zeros;
+use sdl3::sys::read_mem;
+use sdl3::sys::take_c_string;
+use sdl3::sys::i32_at;
+use sdl3::sys::f32_at;
+
+/// Modifier bits (`SDL_Keymod`).
+const KMOD_LSHIFT: int = 0x1;
+
+const KMOD_RSHIFT: int = 0x2;
+
+const KMOD_LCTRL: int = 0x40;
+
+const KMOD_RCTRL: int = 0x80;
+
+const KMOD_LALT: int = 0x100;
+
+const KMOD_RALT: int = 0x200;
+
+const KMOD_LGUI: int = 0x400;
+
+const KMOD_RGUI: int = 0x800;
+
+const KMOD_NUM: int = 0x1000;
+
+const KMOD_CAPS: int = 0x2000;
+
+const KMOD_SHIFT: int = 0x3;
+
+const KMOD_CTRL: int = 0xc0;
+
+const KMOD_ALT: int = 0x300;
+
+const KMOD_GUI: int = 0xc00;
+
+/// Mouse buttons.
+const BUTTON_LEFT: int = 1;
+
+const BUTTON_MIDDLE: int = 2;
+
+const BUTTON_RIGHT: int = 3;
+
+const BUTTON_X1: int = 4;
+
+const BUTTON_X2: int = 5;
+
+/// System cursors (`SDL_SystemCursor`).
+const CURSOR_DEFAULT: int = 0;
+
+const CURSOR_TEXT: int = 1;
+
+const CURSOR_WAIT: int = 2;
+
+const CURSOR_CROSSHAIR: int = 3;
+
+const CURSOR_PROGRESS: int = 4;
+
+const CURSOR_NWSE_RESIZE: int = 5;
+
+const CURSOR_NESW_RESIZE: int = 6;
+
+const CURSOR_EW_RESIZE: int = 7;
+
+const CURSOR_NS_RESIZE: int = 8;
+
+const CURSOR_MOVE: int = 9;
+
+const CURSOR_NOT_ALLOWED: int = 10;
+
+const CURSOR_POINTER: int = 11;
+
+const CURSOR_COUNT: int = 20;
+
+/// The keyboard (every function is static). Scancodes are USB HID usage
+/// ids: where a key sits, whatever the layout prints on it.
+class Keyboard {}
+
+impl Keyboard {
+    /// Whether the key at `scancode` is held (as of the last event pump).
+    pub static fn held(int scancode) -> bool {
+        let c = zeros(4);
+        let p = SDL_GetKeyboardState(c);
+        let n = i32_at(c, 0);
+        if p == 0 || scancode < 0 || scancode >= n {
+            return false;
+        }
+        return read_mem(p + scancode, 1)[0] != (0 as byte);
+    }
+
+    /// The `KMOD_*` bits held now.
+    pub static fn modifiers() -> int {
+        return SDL_GetModState() & 0xffff;
+    }
+
+    pub static fn scancode_name(int scancode) -> string {
+        return SDL_GetScancodeName(scancode);
+    }
+
+    /// The scancode named `name` (0 unknown).
+    pub static fn scancode_from_name(string name) -> int {
+        return SDL_GetScancodeFromName(name);
+    }
+
+    /// The key the current layout puts at `scancode`.
+    pub static fn key_from_scancode(int scancode, int mods) -> int {
+        return SDL_GetKeyFromScancode(scancode, mods, false) & 0xffffffff;
+    }
+
+    pub static fn key_name(int key) -> string {
+        return SDL_GetKeyName(key);
+    }
+}
+
+/// The mouse state: position and the buttons held (bit `n - 1` for button `n`).
+class MouseState {
+    pub x: float,
+    pub y: float,
+    pub buttons: int,
+}
+
+impl MouseState {
+    pub fn held(int button) -> bool {
+        return (self.buttons & (1 << (button - 1))) != 0;
+    }
+}
+
+/// The mouse and cursor (every function is static).
+class Mouse {}
+
+impl Mouse {
+    /// Position in the focused window.
+    pub static fn state() -> MouseState {
+        let x = zeros(4);
+        let y = zeros(4);
+        let b = SDL_GetMouseState(x, y) & 0xffffffff;
+        return new MouseState(f32_at(x, 0), f32_at(y, 0), b);
+    }
+
+    /// Position on the desktop.
+    pub static fn global_state() -> MouseState {
+        let x = zeros(4);
+        let y = zeros(4);
+        let b = SDL_GetGlobalMouseState(x, y) & 0xffffffff;
+        return new MouseState(f32_at(x, 0), f32_at(y, 0), b);
+    }
+
+    /// Motion since the last call.
+    pub static fn relative_state() -> MouseState {
+        let x = zeros(4);
+        let y = zeros(4);
+        let b = SDL_GetRelativeMouseState(x, y) & 0xffffffff;
+        return new MouseState(f32_at(x, 0), f32_at(y, 0), b);
+    }
+
+    /// Moves the pointer within window `ptr` (`Window.ptr`).
+    pub static fn warp(int window, float x, float y) {
+        SDL_WarpMouseInWindow(window, x as float32, y as float32);
+    }
+
+    pub static fn show() -> bool {
+        return SDL_ShowCursor();
+    }
+
+    pub static fn hide() -> bool {
+        return SDL_HideCursor();
+    }
+
+    pub static fn visible() -> bool {
+        return SDL_CursorVisible();
+    }
+}
+
+/// A system cursor shape. Keep it while it is shown; `close()` (or the
+/// finalizer) frees it.
+class Cursor {
+    pub ptr: int,
+    pub shape: int,
+}
+
+impl Cursor {
+    /// The system's cursor `shape` (`CURSOR_*`).
+    pub static fn system(int shape) -> Result<Cursor, string> {
+        let p = SDL_CreateSystemCursor(shape);
+        if p == 0 {
+            return Result::Err("SDL_CreateSystemCursor: " + Sdl::error());
+        }
+        return Result::Ok(new Cursor(p, shape));
+    }
+
+    /// Shows this cursor.
+    pub fn set() -> bool {
+        return SDL_SetCursor(self.ptr);
+    }
+
+    fn drop() {
+        self.close();
+    }
+
+    pub fn close() {
+        if self.ptr != 0 {
+            SDL_DestroyCursor(self.ptr);
+            self.ptr = 0;
+        }
+    }
+}
+
+/// The system clipboard (needs the video subsystem).
+class Clipboard {}
+
+impl Clipboard {
+    pub static fn set(string text) -> Result<(), string> {
+        return Sdl::check(SDL_SetClipboardText(text), "SDL_SetClipboardText");
+    }
+
+    /// Its text ("" when it holds none).
+    pub static fn text() -> string {
+        return take_c_string(SDL_GetClipboardText());
+    }
+
+    pub static fn has_text() -> bool {
+        return SDL_HasClipboardText();
+    }
+}

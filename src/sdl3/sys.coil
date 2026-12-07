@@ -1,0 +1,379 @@
+// sdl3::sys — the SDL3 C API as Coil `extern` declarations, called directly
+// (no C shim). Pointers (windows, gamepads, streams, C strings, arrays) are
+// `int` words: SDL hands them out and takes them back unchanged. Structs and
+// out-parameters go through `Bytes` buffers, read with the helpers below
+// (little-endian, the byte order of every target SDL3 and coil build for).
+// Layouts and constants match SDL 3.2 and later; `make layout-check`
+// compares them with the installed headers.
+//
+// The higher modules (sdl3::app, video, events, keyboard, mouse, gamepad,
+// vulkan, audio) are the API to use; these declarations are public for what
+// they do not cover yet.
+
+use ffi::types::Bytes;
+use prelude::ffi::{f32_bits, f32_from_bits};
+
+extern "SDL3" {
+    // Init, errors, hints, version.
+    fn SDL_Init(int flags) -> bool;
+    fn SDL_Quit();
+    fn SDL_InitSubSystem(int flags) -> bool;
+    fn SDL_QuitSubSystem(int flags);
+    fn SDL_WasInit(int flags) -> int;
+    fn SDL_GetError() -> string;
+    fn SDL_ClearError() -> bool;
+    fn SDL_SetHint(string name, string value) -> bool;
+    fn SDL_GetHint(string name) -> int;
+    fn SDL_GetVersion() -> int;
+    fn SDL_GetRevision() -> string;
+    fn SDL_GetPlatform() -> string;
+    fn SDL_SetAppMetadata(string name, string version, string identifier) -> bool;
+    fn SDL_GetCurrentVideoDriver() -> int;
+
+    // Memory and C strings (read SDL's pointers into Coil buffers).
+    fn SDL_free(int p);
+    fn SDL_memcpy(Bytes dst, int src, int n) -> int;
+    fn SDL_strlen(int s) -> int;
+    fn SDL_setenv_unsafe(string name, string value, int overwrite) -> int;
+    fn SDL_getenv(string name) -> int;
+
+    // Time, CPU, paths.
+    fn SDL_GetTicksNS() -> int;
+    fn SDL_GetPerformanceCounter() -> int;
+    fn SDL_GetPerformanceFrequency() -> int;
+    fn SDL_DelayNS(int ns);
+    fn SDL_GetNumLogicalCPUCores() -> int;
+    fn SDL_GetSystemRAM() -> int;
+    fn SDL_GetBasePath() -> int;
+    fn SDL_GetPrefPath(string org, string app) -> int;
+    fn SDL_OpenURL(string url) -> bool;
+    fn SDL_ShowSimpleMessageBox(int flags, string title, string message, int window) -> bool;
+
+    // Shared objects (a function address for native code).
+    fn SDL_LoadObject(string file) -> int;
+    fn SDL_LoadFunction(int handle, string name) -> int;
+    fn SDL_UnloadObject(int handle);
+
+    // Windows.
+    fn SDL_CreateWindow(string title, int w, int h, int flags) -> int;
+    fn SDL_DestroyWindow(int window);
+    fn SDL_GetWindowID(int window) -> int;
+    fn SDL_GetWindowFromID(int id) -> int;
+    fn SDL_SetWindowTitle(int window, string title) -> bool;
+    fn SDL_GetWindowTitle(int window) -> string;
+    fn SDL_GetWindowSize(int window, Bytes w, Bytes h) -> bool;
+    fn SDL_GetWindowSizeInPixels(int window, Bytes w, Bytes h) -> bool;
+    fn SDL_SetWindowSize(int window, int w, int h) -> bool;
+    fn SDL_SetWindowMinimumSize(int window, int w, int h) -> bool;
+    fn SDL_GetWindowPosition(int window, Bytes x, Bytes y) -> bool;
+    fn SDL_SetWindowPosition(int window, int x, int y) -> bool;
+    fn SDL_GetWindowFlags(int window) -> int;
+    fn SDL_SetWindowFullscreen(int window, bool on) -> bool;
+    fn SDL_SetWindowFullscreenMode(int window, int mode_or_null) -> bool;
+    fn SDL_GetWindowFullscreenMode(int window) -> int;
+    fn SDL_SetWindowBordered(int window, bool on) -> bool;
+    fn SDL_SetWindowResizable(int window, bool on) -> bool;
+    fn SDL_ShowWindow(int window) -> bool;
+    fn SDL_HideWindow(int window) -> bool;
+    fn SDL_RaiseWindow(int window) -> bool;
+    fn SDL_MaximizeWindow(int window) -> bool;
+    fn SDL_MinimizeWindow(int window) -> bool;
+    fn SDL_RestoreWindow(int window) -> bool;
+    fn SDL_SyncWindow(int window) -> bool;
+    fn SDL_GetDisplayForWindow(int window) -> int;
+    fn SDL_GetWindowDisplayScale(int window) -> float32;
+    fn SDL_GetWindowPixelDensity(int window) -> float32;
+    fn SDL_SetWindowRelativeMouseMode(int window, bool on) -> bool;
+    fn SDL_GetWindowRelativeMouseMode(int window) -> bool;
+    fn SDL_SetWindowMouseGrab(int window, bool on) -> bool;
+    fn SDL_StartTextInput(int window) -> bool;
+    fn SDL_StopTextInput(int window) -> bool;
+    fn SDL_TextInputActive(int window) -> bool;
+
+    // Displays.
+    fn SDL_GetDisplays(Bytes count) -> int;
+    fn SDL_GetPrimaryDisplay() -> int;
+    fn SDL_GetDisplayName(int display) -> int;
+    fn SDL_GetDisplayBounds(int display, Bytes rect) -> bool;
+    fn SDL_GetDisplayUsableBounds(int display, Bytes rect) -> bool;
+    fn SDL_GetDisplayContentScale(int display) -> float32;
+    fn SDL_GetFullscreenDisplayModes(int display, Bytes count) -> int;
+    fn SDL_GetDesktopDisplayMode(int display) -> int;
+    fn SDL_GetCurrentDisplayMode(int display) -> int;
+    fn SDL_GetClosestFullscreenDisplayMode(
+        int display,
+        int w,
+        int h,
+        float32 refresh,
+        bool high_density,
+        Bytes mode,
+    ) -> bool;
+
+    // Events.
+    fn SDL_PollEvent(Bytes event) -> bool;
+    fn SDL_WaitEventTimeout(Bytes event, int ms) -> bool;
+    fn SDL_PumpEvents();
+    fn SDL_RegisterEvents(int n) -> int;
+    fn SDL_PushEvent(Bytes event) -> bool;
+
+    // Keyboard.
+    fn SDL_GetKeyboardState(Bytes count) -> int;
+    fn SDL_GetModState() -> int;
+    fn SDL_GetScancodeName(int scancode) -> string;
+    fn SDL_GetScancodeFromName(string name) -> int;
+    fn SDL_GetKeyFromScancode(int scancode, int modstate, bool key_event) -> int;
+    fn SDL_GetKeyName(int key) -> string;
+
+    // Mouse and cursors.
+    fn SDL_GetMouseState(Bytes x, Bytes y) -> int;
+    fn SDL_GetGlobalMouseState(Bytes x, Bytes y) -> int;
+    fn SDL_GetRelativeMouseState(Bytes x, Bytes y) -> int;
+    fn SDL_WarpMouseInWindow(int window, float32 x, float32 y);
+    fn SDL_CreateSystemCursor(int id) -> int;
+    fn SDL_SetCursor(int cursor) -> bool;
+    fn SDL_DestroyCursor(int cursor);
+    fn SDL_ShowCursor() -> bool;
+    fn SDL_HideCursor() -> bool;
+    fn SDL_CursorVisible() -> bool;
+
+    // Clipboard.
+    fn SDL_SetClipboardText(string text) -> bool;
+    fn SDL_GetClipboardText() -> int;
+    fn SDL_HasClipboardText() -> bool;
+
+    // Gamepads.
+    fn SDL_GetGamepads(Bytes count) -> int;
+    fn SDL_IsGamepad(int id) -> bool;
+    fn SDL_OpenGamepad(int id) -> int;
+    fn SDL_CloseGamepad(int gamepad);
+    fn SDL_GetGamepadFromID(int id) -> int;
+    fn SDL_GetGamepadID(int gamepad) -> int;
+    fn SDL_GetGamepadName(int gamepad) -> int;
+    fn SDL_GetGamepadNameForID(int id) -> int;
+    fn SDL_GetGamepadType(int gamepad) -> int;
+    fn SDL_GamepadConnected(int gamepad) -> bool;
+    fn SDL_GetGamepadAxis(int gamepad, int axis) -> int;
+    fn SDL_GetGamepadButton(int gamepad, int button) -> bool;
+    fn SDL_RumbleGamepad(int gamepad, int low, int high, int ms) -> bool;
+    fn SDL_AddGamepadMapping(string mapping) -> int;
+
+    // Vulkan.
+    fn SDL_Vulkan_LoadLibrary(int path_or_null) -> bool;
+    fn SDL_Vulkan_UnloadLibrary();
+    fn SDL_Vulkan_GetVkGetInstanceProcAddr() -> int;
+    fn SDL_Vulkan_GetInstanceExtensions(Bytes count) -> int;
+    fn SDL_Vulkan_CreateSurface(int window, int instance, int allocator, Bytes surface) -> bool;
+    fn SDL_Vulkan_DestroySurface(int instance, int surface, int allocator);
+
+    // Audio.
+    fn SDL_GetCurrentAudioDriver() -> int;
+    fn SDL_OpenAudioDeviceStream(int device, Bytes spec, int callback, int userdata) -> int;
+    fn SDL_GetAudioDeviceFormat(int device, Bytes spec, Bytes frames) -> bool;
+    fn SDL_GetAudioStreamDevice(int stream) -> int;
+    fn SDL_ResumeAudioStreamDevice(int stream) -> bool;
+    fn SDL_PauseAudioStreamDevice(int stream) -> bool;
+    fn SDL_AudioStreamDevicePaused(int stream) -> bool;
+    fn SDL_PutAudioStreamData(int stream, Bytes data, int len) -> bool;
+    fn SDL_GetAudioStreamQueued(int stream) -> int;
+    fn SDL_ClearAudioStream(int stream) -> bool;
+    fn SDL_DestroyAudioStream(int stream);
+}
+
+// ---- constants (SDL_init.h, SDL_video.h, SDL_events.h, SDL_audio.h)
+
+const INIT_AUDIO: int = 0x10;
+
+const INIT_VIDEO: int = 0x20;
+
+const INIT_JOYSTICK: int = 0x200;
+
+const INIT_HAPTIC: int = 0x1000;
+
+const INIT_GAMEPAD: int = 0x2000;
+
+const INIT_EVENTS: int = 0x4000;
+
+const INIT_SENSOR: int = 0x8000;
+
+const WINDOW_FULLSCREEN: int = 0x1;
+
+const WINDOW_HIDDEN: int = 0x8;
+
+const WINDOW_BORDERLESS: int = 0x10;
+
+const WINDOW_RESIZABLE: int = 0x20;
+
+const WINDOW_MINIMIZED: int = 0x40;
+
+const WINDOW_MAXIMIZED: int = 0x80;
+
+const WINDOW_INPUT_FOCUS: int = 0x200;
+
+const WINDOW_HIGH_PIXEL_DENSITY: int = 0x2000;
+
+const WINDOW_MOUSE_RELATIVE_MODE: int = 0x8000;
+
+const WINDOW_VULKAN: int = 0x10000000;
+
+const WINDOWPOS_CENTERED: int = 0x2fff0000;
+
+const AUDIO_S16: int = 0x8010;
+
+const AUDIO_F32: int = 0x8120;
+
+const AUDIO_DEVICE_DEFAULT_PLAYBACK: int = 0xffffffff;
+
+const EVENT_SIZE: int = 128;
+
+const DISPLAY_MODE_SIZE: int = 40;
+
+// ---- reading C memory
+
+/// `n` zero bytes: an out-parameter or struct buffer.
+fn zeros(int n) -> Vec<byte> {
+    let b: Vec<byte> = Vec::with_capacity(n);
+    let i = 0;
+    while i < n {
+        b.push(0 as byte);
+        i += 1;
+    }
+    return b;
+}
+
+/// `n` bytes of C memory at `p` (nothing for a null `p`).
+fn read_mem(int p, int n) -> Vec<byte> {
+    let b = zeros(if p == 0 {
+        0
+    } else {
+        n
+    });
+    if p != 0 && n > 0 {
+        let _ = SDL_memcpy(b, p, n);
+    }
+    return b;
+}
+
+/// The NUL-terminated C string at `p` ("" for null).
+fn c_string(int p) -> string {
+    if p == 0 {
+        return "";
+    }
+    let b = read_mem(p, SDL_strlen(p));
+    return string::from_bytes(b).ok() ?? "";
+}
+
+/// A C string SDL allocated: read, then freed.
+fn take_c_string(int p) -> string {
+    let s = c_string(p);
+    if p != 0 {
+        SDL_free(p);
+    }
+    return s;
+}
+
+fn u8_at(Vec<byte> b, int o) -> int {
+    return b[o] as int;
+}
+
+fn u16_at(Vec<byte> b, int o) -> int {
+    return (b[o] as int) | ((b[o + 1] as int) << 8);
+}
+
+fn i16_at(Vec<byte> b, int o) -> int {
+    let v = u16_at(b, o);
+    return if v >= 0x8000 {
+        v - 0x10000
+    } else {
+        v
+    };
+}
+
+fn u32_at(Vec<byte> b, int o) -> int {
+    return u16_at(b, o) | (u16_at(b, o + 2) << 16);
+}
+
+fn i32_at(Vec<byte> b, int o) -> int {
+    return s32(u32_at(b, o));
+}
+
+fn u64_at(Vec<byte> b, int o) -> int {
+    return u32_at(b, o) | (u32_at(b, o + 4) << 32);
+}
+
+fn f32_at(Vec<byte> b, int o) -> float {
+    return f32_from_bits(u32_at(b, o));
+}
+
+fn put_u32(Vec<byte> b, int o, int v) {
+    b[o] = (v & 0xff) as byte;
+    b[o + 1] = ((v >> 8) & 0xff) as byte;
+    b[o + 2] = ((v >> 16) & 0xff) as byte;
+    b[o + 3] = ((v >> 24) & 0xff) as byte;
+}
+
+/// A C `int` (32-bit) result read back as a signed value.
+fn s32(int v) -> int {
+    let w = v & 0xffffffff;
+    return if w >= 0x80000000 {
+        w - 0x100000000
+    } else {
+        w
+    };
+}
+
+/// The `count` C `uint32_t`s of an SDL-allocated array, which is freed.
+fn take_u32_array(int p, int count) -> Vec<int> {
+    let out: Vec<int> = [];
+    if p == 0 {
+        return out;
+    }
+    let b = read_mem(p, count * 4);
+    let i = 0;
+    while i < count {
+        out.push(u32_at(b, i * 4));
+        i += 1;
+    }
+    SDL_free(p);
+    return out;
+}
+
+fn put_u8(Vec<byte> b, int o, int v) {
+    b[o] = (v & 0xff) as byte;
+}
+
+fn put_u16(Vec<byte> b, int o, int v) {
+    b[o] = (v & 0xff) as byte;
+    b[o + 1] = ((v >> 8) & 0xff) as byte;
+}
+
+fn put_u64(Vec<byte> b, int o, int v) {
+    put_u32(b, o, v & 0xffffffff);
+    put_u32(b, o + 4, (v >> 32) & 0xffffffff);
+}
+
+fn put_f32(Vec<byte> b, int o, float v) {
+    put_u32(b, o, f32_bits(v));
+}
+
+/// The `count` pointers of an SDL-allocated `T **` array (the array is not
+/// freed: the caller frees it with `SDL_free` once done with the entries).
+fn ptr_array(int p, int count) -> Vec<int> {
+    let out: Vec<int> = [];
+    if p == 0 {
+        return out;
+    }
+    let b = read_mem(p, count * 8);
+    let i = 0;
+    while i < count {
+        out.push(u64_at(b, i * 8));
+        i += 1;
+    }
+    return out;
+}
+
+/// The bytes of `s` followed by a NUL, for a C `char *` field.
+fn c_bytes(string s) -> Vec<byte> {
+    let b = string::to_bytes(s);
+    b.push(0 as byte);
+    return b;
+}
