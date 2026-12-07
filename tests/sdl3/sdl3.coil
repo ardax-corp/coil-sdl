@@ -1,0 +1,431 @@
+// sdl3 bindings under the dummy video and audio drivers (SDL_VIDEODRIVER /
+// SDL_AUDIO_DRIVER=dummy, set by `make test-sdl3`): no display or sound
+// card needed. Each test starts and stops SDL itself.
+use tests::assert;
+use string::format;
+use text::{Searchable, Text};
+use sdl3::app::Sdl;
+use sdl3::app::INIT_VIDEO;
+use sdl3::app::INIT_EVENTS;
+use sdl3::app::INIT_GAMEPAD;
+use sdl3::app::INIT_AUDIO;
+use sdl3::video::Window;
+use sdl3::video::Display;
+use sdl3::video::DisplayMode;
+use sdl3::video::WINDOW_HIDDEN;
+use sdl3::video::WINDOW_RESIZABLE;
+use sdl3::video::WINDOWPOS_CENTERED;
+use sdl3::events::Events;
+use sdl3::events::Event;
+use sdl3::events::WINDOW_RESIZED;
+use sdl3::events::WINDOW_MOVED;
+use sdl3::events::QUIT;
+use sdl3::events::KEY_DOWN;
+use sdl3::input::Keyboard;
+use sdl3::input::Mouse;
+use sdl3::input::Clipboard;
+use sdl3::input::KMOD_CTRL;
+use sdl3::gamepad::Gamepad;
+use sdl3::gamepad::AXIS_LEFTY;
+use sdl3::gamepad::BUTTON_SOUTH;
+use sdl3::vulkan::Vulkan;
+use sdl3::audio::AudioStream;
+use sdl3::audio::AudioSpec;
+use sdl3::audio::AUDIO_F32;
+use sdl3::audio::AUDIO_S16;
+use sdl3::sys::zeros;
+use sdl3::sys::put_u32;
+use sdl3::sys::u32_at;
+use sdl3::sys::i16_at;
+use sdl3::sys::f32_at;
+use sdl3::sys::put_f32;
+use sdl3::sys::s32;
+use sdl3::sys::EVENT_SIZE;
+
+fn up(int flags) {
+    match Sdl::init(flags) {
+        Result::Ok(_) => {},
+        Result::Err(e) => panic e,
+    }
+}
+
+fn window(int w, int h) -> Window {
+    return match Window::create("sdl3 test", w, h, WINDOW_HIDDEN | WINDOW_RESIZABLE) {
+        Result::Ok(x) => x,
+        Result::Err(e) => panic e,
+    };
+}
+
+/// Drains the queue, returning the events in order.
+fn drain() -> Vec<Event> {
+    let out: Vec<Event> = [];
+    let more = true;
+    while more {
+        match Events::poll() {
+            Option::Some(e) => out.push(e),
+            Option::None => {
+                more = false;
+            },
+        }
+    }
+    return out;
+}
+
+test("version, platform and paths") {
+    assert!(Sdl::version() >= 3002000, "SDL 3.2 or later");
+    assert!(Sdl::version_text().starts_with("3."), Sdl::version_text());
+    assert!(Sdl::platform() != "", "a platform name");
+    assert!(Sdl::base_path() != "", "the executable's folder");
+    assert!(Sdl::cpu_count() >= 1, "at least one core");
+    assert!(Sdl::system_ram_mib() > 0, "some RAM");
+    let t0 = Sdl::ticks_ns();
+    Sdl::delay_ms(2);
+    assert!(Sdl::ticks_ns() - t0 >= 1000000, "time moves");
+    assert!(Sdl::performance_frequency() > 0, "a counter");
+}
+
+test("hints, environment and errors") {
+    assert!(Sdl::set_hint("SDL_SDL3_TEST_HINT", "on"), "set");
+    assert!(Sdl::hint("SDL_SDL3_TEST_HINT") == "on", "read back");
+    assert!(Sdl::hint("SDL_NO_SUCH_HINT_EVER") == "", "unset is empty");
+    assert!(Sdl::set_env("COIL_SDL3_TEST", "42"), "setenv");
+    assert!(Sdl::env("COIL_SDL3_TEST") == "42", "getenv");
+    assert!(Sdl::env("COIL_SDL3_NOT_SET") == "", "unset");
+    up(INIT_VIDEO);
+    let r = Window::from_id(999999);
+    assert!(r.is_none(), "no such window");
+    Sdl::quit();
+}
+
+test("the dummy driver starts and stops") {
+    up(INIT_VIDEO | INIT_EVENTS);
+    assert!(Sdl::video_driver() == "dummy", Sdl::video_driver());
+    assert!((Sdl::was_init(INIT_VIDEO) & INIT_VIDEO) != 0, "video up");
+    Sdl::quit();
+    assert!(Sdl::was_init(INIT_VIDEO) == 0, "down");
+    // And again: init after quit works.
+    up(INIT_VIDEO);
+    Sdl::quit();
+}
+
+test("a function address for native code") {
+    let f = Sdl::sdl_function("SDL_PutAudioStreamData");
+    assert!(f != 0, "found");
+    assert!(Sdl::sdl_function("SDL_NoSuchFunction") == 0, "missing is 0");
+}
+
+test("windows: size, title, position, flags, close") {
+    up(INIT_VIDEO);
+    let w = window(320, 200);
+    assert!(w.ptr != 0 && w.id() != 0, "created");
+    let s = w.size();
+    assert!(s.w == 320 && s.h == 200, format("size %ix%i", s.w, s.h));
+    let p = w.pixel_size();
+    assert!(p.w == 320 && p.h == 200, "no scaling on dummy");
+    w.set_title("renamed");
+    assert!(w.title() == "renamed", w.title());
+    assert!(w.has_flag(WINDOW_HIDDEN) && w.has_flag(WINDOW_RESIZABLE), "flags");
+    assert!(w.set_size(640, 360), "resize");
+    let _ = w.sync();
+    assert!(w.size().w == 640, "resized");
+    assert!(w.set_position(WINDOWPOS_CENTERED, WINDOWPOS_CENTERED), "centre");
+    assert!(w.display().id != 0, "on a display");
+    match Window::from_id(w.id()) {
+        Option::Some(same) => {
+            assert!(same.ptr == w.ptr, "same window");
+        },
+        Option::None => panic "from_id",
+    }
+    w.close();
+    assert!(w.ptr == 0, "closed");
+    w.close();
+    Sdl::quit();
+}
+
+test("displays and modes") {
+    up(INIT_VIDEO);
+    let all = Display::all();
+    assert!(all.len() >= 1, "the dummy display");
+    let d = Display::primary();
+    assert!(d.id == all[0].id, "primary is listed");
+    assert!(d.name() != "", "named");
+    let b = d.bounds();
+    assert!(b.w > 0 && b.h > 0, format("bounds %ix%i", b.w, b.h));
+    assert!(d.content_scale() > 0.0, "a scale");
+    match d.desktop_mode() {
+        Option::Some(m) => {
+            assert!(m.w == b.w && m.h == b.h, "desktop mode fills the bounds");
+            assert!(m.display == d.id, "mode names its display");
+        },
+        Option::None => panic "desktop mode",
+    }
+    assert!(d.current_mode().is_some(), "current mode");
+    // Dummy has no fullscreen modes; the list is empty, not an error.
+    assert!(d.modes().len() >= 0, "modes");
+    Sdl::quit();
+}
+
+test("borderless fullscreen and back") {
+    up(INIT_VIDEO);
+    let w = window(320, 200);
+    match w.set_fullscreen_mode(Option::None) {
+        Result::Ok(_) => {},
+        Result::Err(e) => panic e,
+    }
+    let fake = new DisplayMode(w.display().id, 12345, 678, 1.0, 60.0, 0);
+    assert!(w.set_fullscreen_mode(Option::Some(fake)).is_err(), "unknown mode refused");
+    w.close();
+    Sdl::quit();
+}
+
+test("display mode layout") {
+    let b = zeros(40);
+    put_u32(b, 0, 7);
+    put_u32(b, 4, 0x16362004);
+    put_u32(b, 8, 1920);
+    put_u32(b, 12, 1080);
+    put_f32(b, 16, 1.0);
+    put_f32(b, 20, 143.85);
+    let m = DisplayMode::decode(b);
+    assert!(m.display == 7 && m.w == 1920 && m.h == 1080, "fields");
+    assert!(m.refresh > 143.8 && m.refresh < 143.9, "a float32 refresh rate");
+    assert!(m.format == 0x16362004, "format");
+}
+
+test("events: pushed input comes back decoded") {
+    up(INIT_VIDEO | INIT_EVENTS);
+    let w = window(320, 200);
+    let id = w.id();
+    let _ = drain();
+    let pushes = [
+        Event::KeyDown(id, 4, 97, KMOD_CTRL, true),
+        Event::KeyUp(id, 4, 97, 0),
+        Event::MouseMotion(id, 0, 10.5, 20.25, -3.0, 4.0),
+        Event::MouseDown(id, 0, 3, 2, 1.0, 2.0),
+        Event::MouseUp(id, 0, 1, 1, 5.0, 6.0),
+        Event::MouseWheel(id, 0, 0.0, -1.0, 7.0, 8.0, 0, -1),
+        Event::GamepadAdded(77),
+        Event::GamepadAxis(77, AXIS_LEFTY, -1234),
+        Event::GamepadDown(77, BUTTON_SOUTH),
+        Event::GamepadUp(77, BUTTON_SOUTH),
+        Event::GamepadRemoved(77),
+        Event::Quit,
+    ];
+    for e in pushes {
+        match Events::push(e) {
+            Result::Ok(_) => {},
+            Result::Err(m) => panic m,
+        }
+    }
+    let got: Vec<Event> = [];
+    for e in drain() {
+        let keep = match e {
+            Event::Window(k, wi, a, b) => false,
+            Event::Other(k) => false,
+            default => true,
+        };
+        if keep {
+            got.push(e);
+        }
+    }
+    assert!(got.len() == pushes.len(), format("%i events back", got.len()));
+    let i = 0;
+    while i < got.len() {
+        assert!(Events::encode(got[i]).is_some(), "re-encodes");
+        i += 1;
+    }
+    let ok = match got[0] {
+        Event::KeyDown(
+            wi,
+            sc,
+            key,
+            mods,
+            repeat,
+        ) => wi == id && sc == 4 && key == 97 && (mods & KMOD_CTRL) != 0 && repeat,
+        default => false,
+    };
+    assert!(ok, "key down");
+    ok = match got[2] {
+        Event::MouseMotion(
+            wi,
+            m,
+            x,
+            y,
+            dx,
+            dy,
+        ) => x == 10.5 && y == 20.25 && dx == -3.0 && dy == 4.0,
+        default => false,
+    };
+    assert!(ok, "motion");
+    ok = match got[3] {
+        Event::MouseDown(
+            wi,
+            m,
+            button,
+            clicks,
+            x,
+            y,
+        ) => button == 3 && clicks == 2 && y == 2.0,
+        default => false,
+    };
+    assert!(ok, "button");
+    ok = match got[5] {
+        Event::MouseWheel(
+            wi,
+            m,
+            x,
+            y,
+            mx,
+            my,
+            ix,
+            iy,
+        ) => y == -1.0 && iy == -1 && mx == 7.0,
+        default => false,
+    };
+    assert!(ok, "wheel");
+    ok = match got[7] {
+        Event::GamepadAxis(pad, axis, v) => pad == 77 && axis == AXIS_LEFTY && v == -1234,
+        default => false,
+    };
+    assert!(ok, "axis (a signed 16-bit value)");
+    ok = match got[8] {
+        Event::GamepadDown(pad, b) => pad == 77 && b == BUTTON_SOUTH,
+        default => false,
+    };
+    assert!(ok, "pad button");
+    ok = match got[11] {
+        Event::Quit => true,
+        default => false,
+    };
+    assert!(ok, "quit last");
+    w.close();
+    Sdl::quit();
+}
+
+test("events: user events and window events") {
+    up(INIT_VIDEO | INIT_EVENTS);
+    let t = Events::register(2);
+    assert!(t >= 0x8000, "registered");
+    match Events::push(Event::User(t + 1, 0, -5, 123456789, 0)) {
+        Result::Ok(_) => {},
+        Result::Err(m) => panic m,
+    }
+    let ok = false;
+    for e in drain() {
+        ok = ok ||
+             match e {
+            Event::User(
+                ty,
+                w,
+                code,
+                d1,
+                d2,
+            ) => ty == t + 1 && code == -5 && d1 == 123456789,
+            default => false,
+        };
+    }
+    assert!(ok, "user event back");
+    let w = window(320, 200);
+    let _ = drain();
+    let _ = w.set_size(400, 300);
+    let resized = false;
+    for e in drain() {
+        resized = resized ||
+                  match e {
+            Event::Window(kind, id, a, b) => kind == WINDOW_RESIZED &&
+                                             id == w.id() &&
+                                             a == 400 &&
+                                             b == 300,
+            default => false,
+        };
+    }
+    assert!(resized, "a resize event");
+    assert!(Events::push(Event::TextInput(0, "x")).is_err(), "text can't be pushed");
+    w.close();
+    Sdl::quit();
+}
+
+test("event decoding of raw buffers") {
+    let b = zeros(EVENT_SIZE);
+    put_u32(b, 0, QUIT);
+    let q = match Events::decode(b) {
+        Event::Quit => true,
+        default => false,
+    };
+    assert!(q, "quit");
+    put_u32(b, 0, 0x7777);
+    let o = match Events::decode(b) {
+        Event::Other(t) => t == 0x7777,
+        default => false,
+    };
+    assert!(o, "unknown types are Other");
+}
+
+test("keyboard, mouse and clipboard") {
+    up(INIT_VIDEO);
+    assert!(Keyboard::scancode_name(4) == "A", Keyboard::scancode_name(4));
+    assert!(Keyboard::scancode_from_name("Space") == 44, "space");
+    assert!(!Keyboard::held(4), "nothing held");
+    assert!(!Keyboard::held(100000), "out of range is not held");
+    assert!(Keyboard::key_name(Keyboard::key_from_scancode(4, 0)) == "A", "layout key");
+    let m = Mouse::state();
+    assert!(!m.held(1), "no buttons");
+    match Clipboard::set("coil sdl3 ✓") {
+        Result::Ok(_) => {},
+        Result::Err(e) => panic e,
+    }
+    assert!(Clipboard::has_text(), "has text");
+    assert!(Clipboard::text() == "coil sdl3 ✓", Clipboard::text());
+    Sdl::quit();
+}
+
+test("gamepads: none connected, nothing breaks") {
+    up(INIT_GAMEPAD);
+    assert!(Gamepad::connected_ids().len() == 0, "no pads in CI");
+    assert!(!Gamepad::is_gamepad(12345), "unknown id");
+    assert!(Gamepad::open(12345).is_err(), "can't open");
+    assert!(Gamepad::from_id(12345).is_none(), "not open");
+    assert!(Gamepad::add_mapping("not a mapping") == -1, "bad mapping refused");
+    Sdl::quit();
+}
+
+test("vulkan: refused cleanly on the dummy driver") {
+    up(INIT_VIDEO);
+    assert!(Vulkan::instance_extensions().is_err(), "no Vulkan on dummy");
+    Sdl::quit();
+}
+
+test("audio: a playback stream on the dummy driver") {
+    match AudioStream::open_playback(new AudioSpec(AUDIO_F32, 2, 48000)) {
+        Result::Ok(s) => {
+            assert!(AudioStream::driver() == "dummy", AudioStream::driver());
+            assert!(s.ptr != 0 && s.device() != 0, "open");
+            match s.put(zeros(8 * 100)) {
+                Result::Ok(_) => {},
+                Result::Err(e) => panic e,
+            }
+            assert!(s.queued() == 800, format("queued %i", s.queued()));
+            assert!(s.clear() && s.queued() == 0, "cleared");
+            assert!(s.resume() && !s.paused(), "playing");
+            assert!(s.pause() && s.paused(), "paused");
+            match AudioStream::device_format(s.device()) {
+                Result::Ok(spec) => {
+                    assert!(spec.freq > 0 && spec.channels > 0, "device format");
+                },
+                Result::Err(e) => panic e,
+            }
+            s.close();
+            assert!(s.ptr == 0, "closed");
+        },
+        Result::Err(e) => panic e,
+    }
+    Sdl::quit();
+}
+
+test("signed 32 and 16 bit reads") {
+    assert!(s32(0xffffffff) == -1 && s32(5) == 5, "s32");
+    let b = zeros(2);
+    b[0] = 0x2e as byte;
+    b[1] = 0xfb as byte;
+    assert!(i16_at(b, 0) == -1234, "i16");
+}

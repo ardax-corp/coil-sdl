@@ -1,0 +1,70 @@
+// sdl3::vulkan — what a Vulkan renderer needs from the window system: the
+// instance extensions to enable and a VkSurfaceKHR for a window. Handles
+// (VkInstance, VkSurfaceKHR) are `int`s, as every Vulkan binding passes them.
+
+use sdl3::app::Sdl;
+use sdl3::sys::SDL_Vulkan_LoadLibrary;
+use sdl3::sys::SDL_Vulkan_UnloadLibrary;
+use sdl3::sys::SDL_Vulkan_GetVkGetInstanceProcAddr;
+use sdl3::sys::SDL_Vulkan_GetInstanceExtensions;
+use sdl3::sys::SDL_Vulkan_CreateSurface;
+use sdl3::sys::SDL_Vulkan_DestroySurface;
+use sdl3::sys::zeros;
+use sdl3::sys::ptr_array;
+use sdl3::sys::u32_at;
+use sdl3::sys::u64_at;
+use sdl3::sys::c_string;
+
+class Vulkan {}
+
+impl Vulkan {
+    /// Loads the Vulkan loader (SDL does on the first Vulkan window too).
+    pub static fn load_library() -> Result<(), string> {
+        return Sdl::check(SDL_Vulkan_LoadLibrary(0), "SDL_Vulkan_LoadLibrary");
+    }
+
+    pub static fn unload_library() {
+        SDL_Vulkan_UnloadLibrary();
+    }
+
+    /// The loader's `vkGetInstanceProcAddr` (0 before it is loaded).
+    pub static fn get_instance_proc_addr() -> int {
+        return SDL_Vulkan_GetVkGetInstanceProcAddr();
+    }
+
+    /// The instance extensions surfaces need on this video driver
+    /// (`VK_KHR_surface` and the platform's). Needs the video subsystem.
+    pub static fn instance_extensions() -> Result<Vec<string>, string> {
+        // SDL 3.4.22's dummy driver crashes here instead of failing.
+        if Sdl::video_driver() == "dummy" {
+            return Result::Err(
+                "SDL_Vulkan_GetInstanceExtensions: no Vulkan on the dummy video driver",
+            );
+        }
+        let c = zeros(4);
+        let p = SDL_Vulkan_GetInstanceExtensions(c);
+        if p == 0 {
+            return Result::Err("SDL_Vulkan_GetInstanceExtensions: " + Sdl::error());
+        }
+        let out: Vec<string> = [];
+        // SDL owns the array (no free).
+        for s in ptr_array(p, u32_at(c, 0)) {
+            out.push(c_string(s));
+        }
+        return Result::Ok(out);
+    }
+
+    /// A VkSurfaceKHR for window `window` (`Window.ptr`, made with
+    /// `WINDOW_VULKAN`) on VkInstance `instance`.
+    pub static fn create_surface(int window, int instance) -> Result<int, string> {
+        let s = zeros(8);
+        if !SDL_Vulkan_CreateSurface(window, instance, 0, s) {
+            return Result::Err("SDL_Vulkan_CreateSurface: " + Sdl::error());
+        }
+        return Result::Ok(u64_at(s, 0));
+    }
+
+    pub static fn destroy_surface(int instance, int surface) {
+        SDL_Vulkan_DestroySurface(instance, surface, 0);
+    }
+}

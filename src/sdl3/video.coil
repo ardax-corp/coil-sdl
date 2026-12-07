@@ -1,0 +1,452 @@
+// sdl3::video — windows, displays and display modes.
+
+use ffi::types::Bytes;
+use sdl3::app::Sdl;
+use sdl3::sys::SDL_CreateWindow;
+use sdl3::sys::SDL_DestroyWindow;
+use sdl3::sys::SDL_GetWindowID;
+use sdl3::sys::SDL_GetWindowFromID;
+use sdl3::sys::SDL_SetWindowTitle;
+use sdl3::sys::SDL_GetWindowTitle;
+use sdl3::sys::SDL_GetWindowSize;
+use sdl3::sys::SDL_GetWindowSizeInPixels;
+use sdl3::sys::SDL_SetWindowSize;
+use sdl3::sys::SDL_SetWindowMinimumSize;
+use sdl3::sys::SDL_GetWindowPosition;
+use sdl3::sys::SDL_SetWindowPosition;
+use sdl3::sys::SDL_GetWindowFlags;
+use sdl3::sys::SDL_SetWindowFullscreen;
+use sdl3::sys::SDL_SetWindowFullscreenMode;
+use sdl3::sys::SDL_SetWindowBordered;
+use sdl3::sys::SDL_SetWindowResizable;
+use sdl3::sys::SDL_ShowWindow;
+use sdl3::sys::SDL_HideWindow;
+use sdl3::sys::SDL_RaiseWindow;
+use sdl3::sys::SDL_MaximizeWindow;
+use sdl3::sys::SDL_MinimizeWindow;
+use sdl3::sys::SDL_RestoreWindow;
+use sdl3::sys::SDL_SyncWindow;
+use sdl3::sys::SDL_GetDisplayForWindow;
+use sdl3::sys::SDL_GetWindowDisplayScale;
+use sdl3::sys::SDL_GetWindowPixelDensity;
+use sdl3::sys::SDL_SetWindowRelativeMouseMode;
+use sdl3::sys::SDL_GetWindowRelativeMouseMode;
+use sdl3::sys::SDL_SetWindowMouseGrab;
+use sdl3::sys::SDL_StartTextInput;
+use sdl3::sys::SDL_StopTextInput;
+use sdl3::sys::SDL_TextInputActive;
+use sdl3::sys::SDL_GetDisplays;
+use sdl3::sys::SDL_GetPrimaryDisplay;
+use sdl3::sys::SDL_GetDisplayName;
+use sdl3::sys::SDL_GetDisplayBounds;
+use sdl3::sys::SDL_GetDisplayUsableBounds;
+use sdl3::sys::SDL_GetDisplayContentScale;
+use sdl3::sys::SDL_GetFullscreenDisplayModes;
+use sdl3::sys::SDL_GetDesktopDisplayMode;
+use sdl3::sys::SDL_GetCurrentDisplayMode;
+use sdl3::sys::SDL_GetClosestFullscreenDisplayMode;
+use sdl3::sys::SDL_free;
+use sdl3::sys::zeros;
+use sdl3::sys::read_mem;
+use sdl3::sys::c_string;
+use sdl3::sys::take_u32_array;
+use sdl3::sys::ptr_array;
+use sdl3::sys::u32_at;
+use sdl3::sys::i32_at;
+use sdl3::sys::f32_at;
+use sdl3::sys::DISPLAY_MODE_SIZE;
+
+/// `Window::create` flags (`SDL_WindowFlags`).
+const WINDOW_FULLSCREEN: int = 0x1;
+
+const WINDOW_OPENGL: int = 0x2;
+
+const WINDOW_HIDDEN: int = 0x8;
+
+const WINDOW_BORDERLESS: int = 0x10;
+
+const WINDOW_RESIZABLE: int = 0x20;
+
+const WINDOW_MINIMIZED: int = 0x40;
+
+const WINDOW_MAXIMIZED: int = 0x80;
+
+const WINDOW_MOUSE_GRABBED: int = 0x100;
+
+const WINDOW_INPUT_FOCUS: int = 0x200;
+
+const WINDOW_MOUSE_FOCUS: int = 0x400;
+
+const WINDOW_HIGH_PIXEL_DENSITY: int = 0x2000;
+
+const WINDOW_MOUSE_CAPTURE: int = 0x4000;
+
+const WINDOW_MOUSE_RELATIVE_MODE: int = 0x8000;
+
+const WINDOW_ALWAYS_ON_TOP: int = 0x10000;
+
+const WINDOW_VULKAN: int = 0x10000000;
+
+const WINDOW_METAL: int = 0x20000000;
+
+/// `Window::set_position`: centred on the primary display, or on display
+/// `d` with `centered_on(d)`.
+const WINDOWPOS_CENTERED: int = 0x2fff0000;
+
+const WINDOWPOS_UNDEFINED: int = 0x1fff0000;
+
+fn centered_on(int display) -> int {
+    return WINDOWPOS_CENTERED | display;
+}
+
+/// Width and height (or x and y) in a pair.
+class Size {
+    pub w: int,
+    pub h: int,
+}
+
+/// A rectangle in screen coordinates.
+class Rect {
+    pub x: int,
+    pub y: int,
+    pub w: int,
+    pub h: int,
+}
+
+/// A display mode. `refresh` is in Hz (0 unknown); `density` is pixels per
+/// screen coordinate (2 on a high-DPI mode).
+class DisplayMode {
+    pub display: int,
+    pub w: int,
+    pub h: int,
+    pub density: float,
+    pub refresh: float,
+    /// The `SDL_PixelFormat`.
+    pub format: int,
+}
+
+impl DisplayMode {
+    /// Reads the 40-byte `SDL_DisplayMode` at offset 0 of `b`.
+    pub static fn decode(Vec<byte> b) -> DisplayMode {
+        return new DisplayMode(
+            u32_at(b, 0),
+            i32_at(b, 8),
+            i32_at(b, 12),
+            f32_at(b, 16),
+            f32_at(b, 20),
+            u32_at(b, 4),
+        );
+    }
+
+    /// The mode at C address `p` (none for null).
+    pub static fn at(int p) -> Option<DisplayMode> {
+        if p == 0 {
+            return Option::None;
+        }
+        return Option::Some(DisplayMode::decode(read_mem(p, DISPLAY_MODE_SIZE)));
+    }
+}
+
+fn int_pair(Vec<byte> a, Vec<byte> b) -> Size {
+    return new Size(i32_at(a, 0), i32_at(b, 0));
+}
+
+fn rect_of(Vec<byte> r) -> Rect {
+    return new Rect(i32_at(r, 0), i32_at(r, 4), i32_at(r, 8), i32_at(r, 12));
+}
+
+/// A connected display (monitor), by SDL's id (ids are never reused while
+/// SDL runs; 0 is no display).
+class Display {
+    pub id: int,
+}
+
+impl Display {
+    /// Every connected display, the primary one first as SDL lists it.
+    pub static fn all() -> Vec<Display> {
+        let c = zeros(4);
+        let out: Vec<Display> = [];
+        for id in take_u32_array(SDL_GetDisplays(c), u32_at(c, 0)) {
+            out.push(new Display(id));
+        }
+        return out;
+    }
+
+    pub static fn primary() -> Display {
+        return new Display(SDL_GetPrimaryDisplay() & 0xffffffff);
+    }
+
+    pub fn name() -> string {
+        return c_string(SDL_GetDisplayName(self.id));
+    }
+
+    pub fn bounds() -> Rect {
+        let r = zeros(16);
+        let _ = SDL_GetDisplayBounds(self.id, r);
+        return rect_of(r);
+    }
+
+    /// The bounds less task bars and docks.
+    pub fn usable_bounds() -> Rect {
+        let r = zeros(16);
+        let _ = SDL_GetDisplayUsableBounds(self.id, r);
+        return rect_of(r);
+    }
+
+    /// The UI scale the user chose for this display (1.0, 1.5, 2.0, ...).
+    pub fn content_scale() -> float {
+        return SDL_GetDisplayContentScale(self.id) as float;
+    }
+
+    /// The fullscreen modes, largest first (SDL's order).
+    pub fn modes() -> Vec<DisplayMode> {
+        let c = zeros(4);
+        let p = SDL_GetFullscreenDisplayModes(self.id, c);
+        let out: Vec<DisplayMode> = [];
+        for m in ptr_array(p, i32_at(c, 0)) {
+            out.push(DisplayMode::decode(read_mem(m, DISPLAY_MODE_SIZE)));
+        }
+        if p != 0 {
+            SDL_free(p);
+        }
+        return out;
+    }
+
+    /// The desktop's mode (what the display ran before any fullscreen).
+    pub fn desktop_mode() -> Option<DisplayMode> {
+        return DisplayMode::at(SDL_GetDesktopDisplayMode(self.id));
+    }
+
+    /// The mode the display runs now.
+    pub fn current_mode() -> Option<DisplayMode> {
+        return DisplayMode::at(SDL_GetCurrentDisplayMode(self.id));
+    }
+
+    /// The fullscreen mode nearest `w` x `h` @ `refresh` Hz (0: the desktop's).
+    pub fn closest_mode(int w, int h, float refresh) -> Option<DisplayMode> {
+        let b = zeros(DISPLAY_MODE_SIZE);
+        if !SDL_GetClosestFullscreenDisplayMode(self.id, w, h, refresh as float32, false, b) {
+            return Option::None;
+        }
+        return Option::Some(DisplayMode::decode(b));
+    }
+}
+
+/// A window. `close()` (or the finalizer) destroys it.
+class Window {
+    /// The `SDL_Window *` (0 once closed): what native code takes.
+    pub ptr: int,
+}
+
+impl Window {
+    /// A window of `w` x `h` screen coordinates with `flags`
+    /// (`WINDOW_VULKAN | WINDOW_RESIZABLE`, ...).
+    pub static fn create(string title, int w, int h, int flags) -> Result<Window, string> {
+        let p = SDL_CreateWindow(title, w, h, flags);
+        if p == 0 {
+            return Result::Err("SDL_CreateWindow: " + Sdl::error());
+        }
+        return Result::Ok(new Window(p));
+    }
+
+    /// The open window with SDL id `id` (events carry it), if any.
+    pub static fn from_id(int id) -> Option<Window> {
+        let p = SDL_GetWindowFromID(id);
+        if p == 0 {
+            return Option::None;
+        }
+        return Option::Some(new Window(p));
+    }
+
+    fn drop() {
+        self.close();
+    }
+
+    pub fn close() {
+        if self.ptr != 0 {
+            SDL_DestroyWindow(self.ptr);
+            self.ptr = 0;
+        }
+    }
+
+    /// The id events name this window by.
+    pub fn id() -> int {
+        return SDL_GetWindowID(self.ptr) & 0xffffffff;
+    }
+
+    pub fn title() -> string {
+        return SDL_GetWindowTitle(self.ptr);
+    }
+
+    pub fn set_title(string title) {
+        let _ = SDL_SetWindowTitle(self.ptr, title);
+    }
+
+    /// The size in screen coordinates.
+    pub fn size() -> Size {
+        let w = zeros(4);
+        let h = zeros(4);
+        let _ = SDL_GetWindowSize(self.ptr, w, h);
+        return int_pair(w, h);
+    }
+
+    /// The size in pixels: what a swapchain is (larger than `size` on a
+    /// high-DPI display).
+    pub fn pixel_size() -> Size {
+        let w = zeros(4);
+        let h = zeros(4);
+        let _ = SDL_GetWindowSizeInPixels(self.ptr, w, h);
+        return int_pair(w, h);
+    }
+
+    pub fn set_size(int w, int h) -> bool {
+        return SDL_SetWindowSize(self.ptr, w, h);
+    }
+
+    pub fn set_minimum_size(int w, int h) -> bool {
+        return SDL_SetWindowMinimumSize(self.ptr, w, h);
+    }
+
+    pub fn position() -> Size {
+        let x = zeros(4);
+        let y = zeros(4);
+        let _ = SDL_GetWindowPosition(self.ptr, x, y);
+        return int_pair(x, y);
+    }
+
+    /// Moves the window (`WINDOWPOS_CENTERED`, `centered_on(display)`).
+    pub fn set_position(int x, int y) -> bool {
+        return SDL_SetWindowPosition(self.ptr, x, y);
+    }
+
+    /// The `WINDOW_*` flags it has now.
+    pub fn flags() -> int {
+        return SDL_GetWindowFlags(self.ptr);
+    }
+
+    pub fn has_flag(int flag) -> bool {
+        return (SDL_GetWindowFlags(self.ptr) & flag) != 0;
+    }
+
+    /// Fullscreen on or off, in the mode `set_fullscreen_mode` chose
+    /// (borderless at the desktop's size by default).
+    pub fn set_fullscreen(bool on) -> bool {
+        return SDL_SetWindowFullscreen(self.ptr, on);
+    }
+
+    /// Exclusive fullscreen in `mode` (one of the display's `modes()`), or
+    /// borderless fullscreen at the desktop's size for `None`. Takes effect
+    /// with `set_fullscreen(true)` (at once if already fullscreen).
+    pub fn set_fullscreen_mode(Option<DisplayMode> mode) -> Result<(), string> {
+        return match mode {
+            Option::Some(m) => self.set_exclusive_mode(m),
+            Option::None => Sdl::check(
+                SDL_SetWindowFullscreenMode(self.ptr, 0),
+                "SDL_SetWindowFullscreenMode",
+            ),
+        };
+    }
+
+    fn set_exclusive_mode(DisplayMode m) -> Result<(), string> {
+        // SDL takes one of its own mode structs: find it in the display's list.
+        let c = zeros(4);
+        let p = SDL_GetFullscreenDisplayModes(m.display, c);
+        let found = 0;
+        for q in ptr_array(p, i32_at(c, 0)) {
+            let b = read_mem(q, DISPLAY_MODE_SIZE);
+            if found == 0 &&
+               i32_at(b, 8) == m.w &&
+               i32_at(b, 12) == m.h &&
+               f32_at(b, 20) == m.refresh &&
+               f32_at(b, 16) == m.density {
+                found = q;
+            }
+        }
+        let ok = found != 0 && SDL_SetWindowFullscreenMode(self.ptr, found);
+        if p != 0 {
+            SDL_free(p);
+        }
+        if found == 0 {
+            return Result::Err("set_fullscreen_mode: no such mode on the display");
+        }
+        return Sdl::check(ok, "SDL_SetWindowFullscreenMode");
+    }
+
+    pub fn set_bordered(bool on) -> bool {
+        return SDL_SetWindowBordered(self.ptr, on);
+    }
+
+    pub fn set_resizable(bool on) -> bool {
+        return SDL_SetWindowResizable(self.ptr, on);
+    }
+
+    pub fn show() -> bool {
+        return SDL_ShowWindow(self.ptr);
+    }
+
+    pub fn hide() -> bool {
+        return SDL_HideWindow(self.ptr);
+    }
+
+    pub fn raise() -> bool {
+        return SDL_RaiseWindow(self.ptr);
+    }
+
+    pub fn maximize() -> bool {
+        return SDL_MaximizeWindow(self.ptr);
+    }
+
+    pub fn minimize() -> bool {
+        return SDL_MinimizeWindow(self.ptr);
+    }
+
+    pub fn restore() -> bool {
+        return SDL_RestoreWindow(self.ptr);
+    }
+
+    /// Waits (briefly) until size, position and fullscreen changes asked
+    /// for have happened: window managers apply them asynchronously.
+    pub fn sync() -> bool {
+        return SDL_SyncWindow(self.ptr);
+    }
+
+    /// The display holding most of the window.
+    pub fn display() -> Display {
+        return new Display(SDL_GetDisplayForWindow(self.ptr) & 0xffffffff);
+    }
+
+    pub fn display_scale() -> float {
+        return SDL_GetWindowDisplayScale(self.ptr) as float;
+    }
+
+    pub fn pixel_density() -> float {
+        return SDL_GetWindowPixelDensity(self.ptr) as float;
+    }
+
+    /// Relative mouse mode (mouse look): the cursor hides and stays put,
+    /// and motion events carry the movement.
+    pub fn set_relative_mouse(bool on) -> bool {
+        return SDL_SetWindowRelativeMouseMode(self.ptr, on);
+    }
+
+    pub fn relative_mouse() -> bool {
+        return SDL_GetWindowRelativeMouseMode(self.ptr);
+    }
+
+    pub fn set_mouse_grab(bool on) -> bool {
+        return SDL_SetWindowMouseGrab(self.ptr, on);
+    }
+
+    /// Text input events (and an on-screen keyboard where there is one).
+    pub fn start_text_input() -> bool {
+        return SDL_StartTextInput(self.ptr);
+    }
+
+    pub fn stop_text_input() -> bool {
+        return SDL_StopTextInput(self.ptr);
+    }
+
+    pub fn text_input_active() -> bool {
+        return SDL_TextInputActive(self.ptr);
+    }
+}

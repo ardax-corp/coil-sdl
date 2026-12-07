@@ -1,5 +1,10 @@
 # coil-sdl
 
+SDL for [Coil](https://github.com/ardax-corp/coil-lang), in two namespaces:
+
+- **`sdl3::…`**: direct bindings to SDL3 (no C shim): windows, displays and modes, events, keyboard, mouse, cursors, clipboard, gamepads, Vulkan surfaces, audio streams, paths and time. See [docs/sdl3.md](docs/sdl3.md).
+- **`sdl2::…`** (also `sdl::…`, its original name): the SDL2 shim described below.
+
 SDL2 present/blit for [Coil](https://github.com/ardax-corp/coil-lang). Package-native FFI (`extern "sdl"` + `Window` with `fn drop()`). Not coil-lang HostInvoke. Not a full Vulkan API.
 
 v1 is a thin window + event poll + RGBA texture blit (Mandelbrot-on-screen / simple 2D). The native side uses SDL2's renderer (OpenGL/Metal/D3D on a real display, software under the dummy driver).

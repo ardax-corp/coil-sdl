@@ -8,3 +8,4 @@ smoke
 smoke.bin
 target/
 coil.lock
+build/
