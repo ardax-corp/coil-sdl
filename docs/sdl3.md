@@ -57,6 +57,54 @@ while running {
   their strings); carry those in a `User` event of your own
   (`Events::register`).
 
+## Audio from a Coil callback
+
+SDL calls an audio stream's callback on its own audio thread whenever the
+device wants more samples. A top-level Coil function can be that callback:
+open the stream with `SDL_OpenAudioDeviceStreamFn`, the callback-typed
+declaration of `SDL_OpenAudioDeviceStream`, and take it over with
+`AudioStream::adopt`. Inside, `AudioStream::put_f32_into` puts `float32`
+samples into the stream SDL passed, in place.
+
+```coil
+use sdl3::app::{Sdl, INIT_AUDIO};
+use sdl3::audio::{AudioStream, AudioSpec, AUDIO_F32, DEFAULT_PLAYBACK};
+use sdl3::sys::SDL_OpenAudioDeviceStreamFn;
+
+static let block: Vec<float32> = silence(4096); // 4096 zeros, made once
+
+#[realtime]
+fn feed(int userdata, int stream, int additional, int total) {
+    let n = AudioStream::amount(additional) / 4; // float32 samples wanted
+    // ... mix up to n samples into `block` ...
+    let _ = AudioStream::put_f32_into(stream, block, n);
+}
+
+fn start() -> Result<AudioStream, string> {
+    Sdl::init_subsystem(INIT_AUDIO)?;
+    let spec = new AudioSpec(AUDIO_F32, 2, 48000);
+    let s = AudioStream::adopt(
+        SDL_OpenAudioDeviceStreamFn(DEFAULT_PLAYBACK, spec.encode(), feed, 0),
+        spec,
+    )?;
+    s.resume();
+    return Result::Ok(s);
+}
+```
+
+The callback runs on a Coil runtime of the audio thread's own, with its own
+heap and copies of the program's statics as they were when the program first
+called C. What it shares with the game thread goes through
+`thread::Atomic`, `thread::SharedBuffer` or a `collections::ring::Ring`
+(coil-stdlib); its buffers are statics made once. `#[realtime]` reports any
+allocation, collection or blocking call the callback makes, and keeps
+automatic cycle collection and auto-par off it. The callback must be a
+top-level function: C keeps only a function pointer, so a closure or a
+function passed in as a parameter cannot be one.
+
+From the game thread instead, `put_f32(samples, n)` queues samples on an
+open stream.
+
 ## Native code calling SDL
 
 Native code that needs SDL on its own thread (an audio mixer feeding a

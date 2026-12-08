@@ -1,0 +1,77 @@
+// A Coil function as SDL's audio callback, on SDL's own audio thread (the
+// dummy driver's). In a file of its own: a callback on a thread Coil did not
+// start sees the statics of the first case that called C in the process,
+// and `coil test` resets statics for every case.
+use tests::assert;
+use string::format;
+use thread::Atomic;
+use clock::sleep_ms;
+use sdl3::app::Sdl;
+use sdl3::app::INIT_AUDIO;
+use sdl3::audio::AudioStream;
+use sdl3::audio::AudioSpec;
+use sdl3::audio::AUDIO_F32;
+use sdl3::audio::DEFAULT_PLAYBACK;
+use sdl3::sys::SDL_OpenAudioDeviceStreamFn;
+
+// What the audio callback below hands back: calls and bytes put.
+static let calls: Atomic = Atomic::new(0);
+
+static let bytes_put: Atomic = Atomic::new(0);
+
+// The callback's block, made once; its thread keeps a copy of its own.
+static let block: Vec<float32> = f32_block(4096);
+
+fn f32_block(int n) -> Vec<float32> {
+    let b: Vec<float32> = [];
+    let i = 0;
+    while i < n {
+        b.push(0.25 as float32);
+        i += 1;
+    }
+    return b;
+}
+
+fn feed(int userdata, int stream, int additional, int total) {
+    let want = AudioStream::amount(additional) / 4;
+    let n = if want > block.len() {
+        block.len()
+    } else {
+        want
+    };
+    if n > 0 {
+        match AudioStream::put_f32_into(stream, block, n) {
+            Result::Ok(_) => {
+                let _ = bytes_put.add(n * 4);
+            },
+            Result::Err(_) => {},
+        }
+    }
+    let _ = calls.add(1);
+}
+
+test("audio: a Coil callback feeds the stream on SDL's audio thread") {
+    match Sdl::init_subsystem(INIT_AUDIO) {
+        Result::Ok(_) => {},
+        Result::Err(e) => panic e,
+    }
+    let spec = new AudioSpec(AUDIO_F32, 2, 48000);
+    match AudioStream::adopt(
+        SDL_OpenAudioDeviceStreamFn(DEFAULT_PLAYBACK, spec.encode(), feed, 0),
+        spec,
+    ) {
+        Result::Ok(s) => {
+            assert!(s.resume(), "playing");
+            let waited = 0;
+            while calls.load() < 3 && waited < 200 {
+                sleep_ms(10);
+                waited += 1;
+            }
+            s.close();
+            assert!(calls.load() >= 3, format("callback calls %i", calls.load()));
+            assert!(bytes_put.load() > 0, "samples put");
+        },
+        Result::Err(e) => panic e,
+    }
+    Sdl::quit();
+}

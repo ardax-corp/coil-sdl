@@ -422,6 +422,36 @@ test("audio: a playback stream on the dummy driver") {
     Sdl::quit();
 }
 
+fn f32_block(int n) -> Vec<float32> {
+    let b: Vec<float32> = [];
+    let i = 0;
+    while i < n {
+        b.push(0.25 as float32);
+        i += 1;
+    }
+    return b;
+}
+
+test("put_f32 queues whole frames in place") {
+    match AudioStream::open_playback(new AudioSpec(AUDIO_F32, 2, 48000)) {
+        Result::Ok(s) => {
+            let xs = f32_block(64);
+            match s.put_f32(xs, 64) {
+                Result::Ok(_) => {},
+                Result::Err(e) => panic e,
+            }
+            assert!(s.queued() == 256, format("queued %i", s.queued()));
+            match s.put_f32(xs, 65) {
+                Result::Ok(_) => panic "a count past the end is refused",
+                Result::Err(_) => {},
+            }
+            s.close();
+        },
+        Result::Err(e) => panic e,
+    }
+    Sdl::quit();
+}
+
 test("signed 32 and 16 bit reads") {
     assert!(s32(0xffffffff) == -1 && s32(5) == 5, "s32");
     let b = zeros(2);

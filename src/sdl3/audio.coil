@@ -13,6 +13,7 @@ use sdl3::sys::SDL_ResumeAudioStreamDevice;
 use sdl3::sys::SDL_PauseAudioStreamDevice;
 use sdl3::sys::SDL_AudioStreamDevicePaused;
 use sdl3::sys::SDL_PutAudioStreamData;
+use sdl3::sys::SDL_PutAudioStreamDataF32;
 use sdl3::sys::SDL_GetAudioStreamQueued;
 use sdl3::sys::SDL_ClearAudioStream;
 use sdl3::sys::SDL_DestroyAudioStream;
@@ -102,6 +103,47 @@ impl AudioStream {
         return Result::Ok(new AudioStream(p, spec));
     }
 
+    /// Takes over a stream opened elsewhere: the `SDL_AudioStream *` that
+    /// `SDL_OpenAudioDeviceStreamFn` returns (0 reports SDL's error). That
+    /// is how a stream gets a Coil callback, which C must reach by name:
+    ///
+    /// ```text
+    ///     ///
+    /// // SDL calls this on its audio thread whenever the device wants
+    /// // `additional` more bytes; put them into `stream`.
+    /// fn feed(int userdata, int stream, int additional, int total) {
+    ///     let n = AudioStream::amount(additional) / 4;
+    ///     let _ = AudioStream::put_f32_into(stream, block, n);
+    /// }
+    ///
+    /// let spec = new AudioSpec(AUDIO_F32, 2, 48000);
+    /// Sdl::init_subsystem(INIT_AUDIO)?;
+    /// let s = AudioStream::adopt(
+    ///     SDL_OpenAudioDeviceStreamFn(DEFAULT_PLAYBACK, spec.encode(), feed, 0),
+    ///     spec,
+    /// )?;
+    /// s.resume();
+    /// ```
+    ///
+    /// The callback runs on a runtime of that thread's own: its own heap,
+    /// and copies of the program's statics as they were when the stream
+    /// was opened. Share state with it through `thread::Atomic`,
+    /// `thread::SharedBuffer` or `collections::ring::Ring`, keep its buffers
+    /// in statics made once, and mark it `#[realtime]` to hear about
+    /// allocations or blocking calls in it. It must be a top-level
+    /// function, not a closure or a parameter.
+    pub static fn adopt(int ptr, AudioSpec spec) -> Result<AudioStream, string> {
+        if ptr == 0 {
+            return Result::Err("SDL_OpenAudioDeviceStream: " + Sdl::error());
+        }
+        return Result::Ok(new AudioStream(ptr, spec));
+    }
+
+    /// The byte count SDL passes a callback (a C `int`), as an `int`.
+    pub static fn amount(int bytes) -> int {
+        return s32(bytes);
+    }
+
     fn drop() {
         self.close();
     }
@@ -130,6 +172,31 @@ impl AudioStream {
     pub fn put(Vec<byte> data) -> Result<(), string> {
         return Sdl::check(
             SDL_PutAudioStreamData(self.ptr, data, data.len()),
+            "SDL_PutAudioStreamData",
+        );
+    }
+
+    /// Queues the first `n` samples of `samples` (whole frames, for an
+    /// `AUDIO_F32` stream). C reads them in place: no copy is made.
+    pub fn put_f32(Vec<float32> samples, int n) -> Result<(), string> {
+        return AudioStream::put_f32_into(self.ptr, samples, n);
+    }
+
+    /// `put_f32` on the raw stream a callback gets.
+    pub static fn put_f32_into(int stream, Vec<float32> samples, int n) -> Result<(), string> {
+        if n < 0 || n > samples.len() {
+            return Result::Err("put_f32: sample count out of range");
+        }
+        if !SDL_PutAudioStreamDataF32(stream, samples, n * 4) {
+            return Result::Err("SDL_PutAudioStreamData: " + Sdl::error());
+        }
+        return Result::Ok(());
+    }
+
+    /// `put` on the raw stream a callback gets.
+    pub static fn put_into(int stream, Vec<byte> data) -> Result<(), string> {
+        return Sdl::check(
+            SDL_PutAudioStreamData(stream, data, data.len()),
             "SDL_PutAudioStreamData",
         );
     }
