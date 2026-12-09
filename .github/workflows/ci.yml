@@ -45,14 +45,28 @@ jobs:
         if: ${{ matrix.os == 'macos-latest' && !matrix.rosetta }}
         run: brew install sdl2 pkg-config
 
-      # An x86_64 Homebrew in /usr/local (beside the arm64 one in
-      # /opt/homebrew), as the arm64 bottles do not link into an x86_64 build.
+      # Homebrew refuses to install under Rosetta 2, and the arm64 bottles do
+      # not link into an x86_64 library: SDL2 is built from its release
+      # tarball for x86_64, into the prefix Intel Homebrew would use, so the
+      # install name libsdl.dylib records is the one a user's `brew install
+      # sdl2` provides.
       - name: Install deps (macOS x86_64 under Rosetta 2)
         if: matrix.rosetta
         run: |
+          set -euo pipefail
           arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
-          arch -x86_64 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" </dev/null
-          arch -x86_64 /usr/local/bin/brew install sdl2 pkg-config
+          brew install pkg-config
+          v=2.32.10
+          curl -fsSL -o "$RUNNER_TEMP/SDL2.tar.gz" "https://github.com/libsdl-org/SDL/releases/download/release-$v/SDL2-$v.tar.gz"
+          echo "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165  $RUNNER_TEMP/SDL2.tar.gz" | shasum -a 256 -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/SDL2.tar.gz"
+          prefix=/usr/local/opt/sdl2
+          cmake -S "$RUNNER_TEMP/SDL2-$v" -B "$RUNNER_TEMP/sdl2-build" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_INSTALL_PREFIX="$prefix" -DSDL_TEST=OFF -DSDL_STATIC=OFF
+          cmake --build "$RUNNER_TEMP/sdl2-build" -j 4
+          sudo cmake --install "$RUNNER_TEMP/sdl2-build"
+          sudo install_name_tool -id "$prefix/lib/libSDL2-2.0.0.dylib" "$prefix/lib/libSDL2-2.0.0.dylib"
+          lipo -archs "$prefix/lib/libSDL2-2.0.0.dylib"
 
       - name: Install deps (Windows)
         if: matrix.windows
@@ -70,14 +84,14 @@ jobs:
         if: ${{ !matrix.windows && !matrix.rosetta }}
         run: make smoke && make bench
 
-      # `arch -x86_64` makes make and cc default to x86_64; the x86_64
-      # Homebrew comes first on PATH and PKG_CONFIG_PATH.
+      # `arch -x86_64` makes make and cc default to x86_64; pkg-config looks
+      # only in the x86_64 prefix built above.
       - name: Build artifact + smoke (macOS x86_64 under Rosetta 2)
         if: matrix.rosetta
         env:
-          PKG_CONFIG_PATH: /usr/local/lib/pkgconfig:/usr/local/share/pkgconfig
+          PKG_CONFIG_LIBDIR: /usr/local/opt/sdl2/lib/pkgconfig
         run: |
-          arch -x86_64 env PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" bash -c 'make smoke && make bench'
+          arch -x86_64 bash -c 'make smoke && make bench'
           lipo -archs native/libsdl.dylib | grep -qx x86_64
           otool -L native/libsdl.dylib
 
