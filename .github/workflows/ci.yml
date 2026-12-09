@@ -6,6 +6,8 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [main]
+  # Builds macOS and Windows on a branch too (the publish job stays push-only).
+  workflow_dispatch:
 
 # A new push to a pull request cancels that PR's older runs. Runs on the
 # default branch are never cancelled once started.
@@ -28,8 +30,10 @@ jobs:
       fail-fast: false
       matrix:
         # Pull requests build and test on Linux only; pushes to main and v*
-        # tags also build macOS and Windows for the edge / release assets.
-        include: ${{ fromJSON(github.event_name == 'push' && '[{"id":"linux-gnu","triple":"x86_64-unknown-linux-gnu","os":"ubuntu-latest"},{"id":"macos","triple":"aarch64-apple-darwin","os":"macos-latest"},{"id":"windows-gnu","triple":"x86_64-pc-windows-gnu","os":"windows-latest","windows":true}]' || '[{"id":"linux-gnu","triple":"x86_64-unknown-linux-gnu","os":"ubuntu-latest"}]') }}
+        # tags also build macOS (ARM64, and Intel as x86_64 under Rosetta 2 on
+        # the arm64 runner: the Intel runners queue for hours) and Windows for
+        # the edge / release assets.
+        include: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && '[{"id":"linux-gnu","triple":"x86_64-unknown-linux-gnu","os":"ubuntu-latest"},{"id":"macos","triple":"aarch64-apple-darwin","os":"macos-latest"},{"id":"macos-x86_64","triple":"x86_64-apple-darwin","os":"macos-latest","rosetta":true},{"id":"windows-gnu","triple":"x86_64-pc-windows-gnu","os":"windows-latest","windows":true}]' || '[{"id":"linux-gnu","triple":"x86_64-unknown-linux-gnu","os":"ubuntu-latest"}]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -38,8 +42,31 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y build-essential libsdl2-dev pkg-config
 
       - name: Install deps (macOS)
-        if: matrix.os == 'macos-latest'
+        if: ${{ matrix.os == 'macos-latest' && !matrix.rosetta }}
         run: brew install sdl2 pkg-config
+
+      # Homebrew refuses to install under Rosetta 2, and the arm64 bottles do
+      # not link into an x86_64 library: SDL2 is built from its release
+      # tarball for x86_64, into the prefix Intel Homebrew would use, so the
+      # install name libsdl.dylib records is the one a user's `brew install
+      # sdl2` provides.
+      - name: Install deps (macOS x86_64 under Rosetta 2)
+        if: matrix.rosetta
+        run: |
+          set -euo pipefail
+          arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+          brew install pkg-config
+          v=2.32.10
+          curl -fsSL -o "$RUNNER_TEMP/SDL2.tar.gz" "https://github.com/libsdl-org/SDL/releases/download/release-$v/SDL2-$v.tar.gz"
+          echo "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165  $RUNNER_TEMP/SDL2.tar.gz" | shasum -a 256 -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/SDL2.tar.gz"
+          prefix=/usr/local/opt/sdl2
+          cmake -S "$RUNNER_TEMP/SDL2-$v" -B "$RUNNER_TEMP/sdl2-build" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_INSTALL_PREFIX="$prefix" -DSDL_TEST=OFF -DSDL_STATIC=OFF
+          cmake --build "$RUNNER_TEMP/sdl2-build" -j 4
+          sudo cmake --install "$RUNNER_TEMP/sdl2-build"
+          sudo install_name_tool -id "$prefix/lib/libSDL2-2.0.0.dylib" "$prefix/lib/libSDL2-2.0.0.dylib"
+          lipo -archs "$prefix/lib/libSDL2-2.0.0.dylib"
 
       - name: Install deps (Windows)
         if: matrix.windows
@@ -54,8 +81,19 @@ jobs:
             mingw-w64-x86_64-pkg-config
 
       - name: Build artifact + smoke (glibc / macOS)
-        if: ${{ !matrix.windows }}
+        if: ${{ !matrix.windows && !matrix.rosetta }}
         run: make smoke && make bench
+
+      # `arch -x86_64` makes make and cc default to x86_64; pkg-config looks
+      # only in the x86_64 prefix built above.
+      - name: Build artifact + smoke (macOS x86_64 under Rosetta 2)
+        if: matrix.rosetta
+        env:
+          PKG_CONFIG_LIBDIR: /usr/local/opt/sdl2/lib/pkgconfig
+        run: |
+          arch -x86_64 bash -c 'make smoke && make bench'
+          lipo -archs native/libsdl.dylib | grep -qx x86_64
+          otool -L native/libsdl.dylib
 
       - name: Build artifact + smoke (Windows gnu)
         if: matrix.windows
