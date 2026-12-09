@@ -81,6 +81,7 @@ make -C native artifact PLATFORM=windows CC="zig cc -target x86_64-windows-gnu" 
 | `aarch64-unknown-linux-gnu` | `libSDL2-2.0.so.0` | Debian / Ubuntu `libsdl2-2.0-0` for `arm64` (`dpkg-deb -x`), or a target sysroot | the target's `libsdl2-2.0-0` package |
 | `x86_64-unknown-linux-musl` | `libSDL2-2.0.so.0` | Alpine `sdl2` (`apk fetch sdl2`, or build inside Alpine) | the target's `sdl2` package |
 | `aarch64-apple-darwin` | `libSDL2-2.0.0.dylib` | the SDL2 macOS release (`SDL2.framework`) or Homebrew's `sdl2` | the same dylib, or `SDL2.framework` in the app bundle |
+| `x86_64-apple-darwin` | `libSDL2-2.0.0.dylib` | the SDL2 macOS release (`SDL2.framework`) or Homebrew's `sdl2` | the same dylib, or `SDL2.framework` in the app bundle |
 | `x86_64-unknown-linux-gnu` (host) | `libSDL2.so` | `libsdl2-dev` | `libsdl2-2.0-0` |
 
 Pass the Windows import library by path, as above: `-lSDL2` with `-L…/lib` picks the static `libSDL2.a` next to it, which needs all of SDL2's own Windows dependencies and fails to link. On Linux, `-L<dir> -lSDL2` works once `<dir>/libSDL2.so` exists (link it to `libSDL2-2.0.so.0`); the built `libsdl.so` then needs `libSDL2-2.0.so.0`, as a native build does.
