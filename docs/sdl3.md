@@ -134,6 +134,26 @@ SDL3 headers.
 
 Needs SDL 3.2 or later and a 64-bit little-endian target.
 
+## In the browser
+
+`coil package --target wasm32-unknown-emscripten` (coil's Emscripten
+target) links SDL3 from Emscripten's port with `--link-arg -sUSE_SDL=3`
+and writes a page that runs the program on its canvas. A `while` loop ends
+each frame with `task::next_frame()`, which hands the frame back to the
+browser. `examples/web/bounce.coil` is a square bouncing on the canvas:
+
+```bash
+coil package --allow-dload SDL3 --root src --target wasm32-unknown-emscripten \
+    --link-arg -sUSE_SDL=3 -o bounce.html examples/web/bounce.coil
+python3 -m http.server   # then open http://localhost:8000/bounce.html
+```
+
+emsdk must be on `PATH` (emcc links the module). wasm32 is a 32-bit target:
+the struct layouts `src/sdl3` hard-codes are the 64-bit ones, so what reads
+a pointer out of an SDL struct (text and drop events, display modes, audio
+specs) is wrong there for now; windows, renderer calls, key, mouse and quit
+events work.
+
 ## Known SDL issue
 
 `SDL_Vulkan_GetInstanceExtensions` crashes on the dummy video driver in
