@@ -1,0 +1,84 @@
+// SDL3 in the browser: a square bouncing on a canvas, one move a frame
+// (`task::next_frame()` hands each frame back to the page). Build:
+//
+//   coil package --allow-dload SDL3 --root src --target wasm32-unknown-emscripten \
+//       --link-arg -sUSE_SDL=3 -o bounce.html examples/web/bounce.coil
+//
+// then serve the directory (`python3 -m http.server`) and open bounce.html.
+// The renderer calls are declared here: `sdl3::` has no renderer yet.
+use io::sync::println;
+use ffi::types::{ConstBytes, Float32Buf};
+use sdl3::app::Sdl;
+use sdl3::app::INIT_VIDEO;
+use sdl3::video::Window;
+use sdl3::events::Events;
+use sdl3::events::Event;
+use task::next_frame;
+
+extern "SDL3" {
+    fn SDL_CreateRenderer(int window, int name) -> int;
+    fn SDL_SetRenderDrawColor(int renderer, int32 r, int32 g, int32 b, int32 a) -> bool;
+    fn SDL_RenderClear(int renderer) -> bool;
+    fn SDL_RenderFillRect(int renderer, ConstBytes rect) -> bool;
+    fn SDL_RenderPresent(int renderer) -> bool;
+}
+
+fn main() {
+    match run() {
+        Result::Ok(_) => {},
+        Result::Err(e) => panic e,
+    }
+}
+
+fn run() -> Result<(), string> {
+    Sdl::init(INIT_VIDEO)?;
+    let w = 640;
+    let h = 360;
+    let win = Window::create("coil + SDL3", w, h, 0)?;
+    let r = SDL_CreateRenderer(win.ptr, 0);
+    if r == 0 {
+        return Result::Err("SDL_CreateRenderer: " + Sdl::error());
+    }
+    let _ = println("SDL3 renderer up");
+    let rect = Float32Buf::new(4);
+    let x = 20.0;
+    let y = 40.0;
+    let dx = 4.0;
+    let dy = 3.0;
+    let size = 48.0;
+    let running = true;
+    while running {
+        let more = true;
+        while more {
+            match Events::poll() {
+                Option::None => {
+                    more = false;
+                },
+                Option::Some(Event::Quit) => {
+                    running = false;
+                    more = false;
+                },
+                default => {},
+            }
+        }
+        x = x + dx;
+        y = y + dy;
+        if x < 0.0 || x + size > w as float {
+            dx = -dx;
+        }
+        if y < 0.0 || y + size > h as float {
+            dy = -dy;
+        }
+        SDL_SetRenderDrawColor(r, 16, 24, 48, 255);
+        SDL_RenderClear(r);
+        SDL_SetRenderDrawColor(r, 240, 160, 32, 255);
+        rect.set(0, x as float32);
+        rect.set(1, y as float32);
+        rect.set(2, size as float32);
+        rect.set(3, size as float32);
+        SDL_RenderFillRect(r, rect.bytes());
+        SDL_RenderPresent(r);
+        next_frame();
+    }
+    return Result::Ok(());
+}
