@@ -10,10 +10,9 @@ use sdl3::sys::SDL_Vulkan_GetInstanceExtensions;
 use sdl3::sys::SDL_Vulkan_CreateSurface;
 use sdl3::sys::SDL_Vulkan_DestroySurface;
 use sdl3::sys::zeros;
-use sdl3::sys::ptr_array;
+use sdl3::sys::c_text;
 use sdl3::sys::u32_at;
 use sdl3::sys::u64_at;
-use sdl3::sys::c_string;
 
 class Vulkan {}
 
@@ -43,13 +42,15 @@ impl Vulkan {
         }
         let c = zeros(4);
         let p = SDL_Vulkan_GetInstanceExtensions(c);
-        if p == 0 {
+        if p.is_null() {
             return Result::Err("SDL_Vulkan_GetInstanceExtensions: " + Sdl::error());
         }
         let out: Vec<string> = [];
         // SDL owns the array (no free).
-        for s in ptr_array(p, u32_at(c, 0)) {
-            out.push(c_string(s));
+        let i = 0;
+        while i < u32_at(c, 0) {
+            out.push(c_text(p.at(i).read()));
+            i += 1;
         }
         return Result::Ok(out);
     }

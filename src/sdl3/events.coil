@@ -1,5 +1,6 @@
 // sdl3::events — the event queue. `Events::poll()` decodes SDL's 128-byte
-// `SDL_Event` into `Event`; `Events::push` queues one as if the OS had sent
+// `SDL_Event` into `Event`, reading each kind through its `extern struct`
+// (so pointer fields, such as text input's, are the target's size); `Events::push` queues one as if the OS had sent
 // it (tests, input replays, other threads waking the main loop).
 
 use sdl3::app::Sdl;
@@ -8,20 +9,13 @@ use sdl3::sys::SDL_WaitEventTimeout;
 use sdl3::sys::SDL_PumpEvents;
 use sdl3::sys::SDL_RegisterEvents;
 use sdl3::sys::SDL_PushEvent;
+use sdl3::sys::SDL_free_ptr;
+use sdl3::sys::SDL_memcpy_in;
+use sdl3::sys::SDL_memcpy_out;
 use sdl3::sys::zeros;
-use sdl3::sys::c_string;
-use sdl3::sys::u8_at;
-use sdl3::sys::u16_at;
-use sdl3::sys::i16_at;
-use sdl3::sys::u32_at;
-use sdl3::sys::i32_at;
-use sdl3::sys::u64_at;
-use sdl3::sys::f32_at;
-use sdl3::sys::put_u8;
-use sdl3::sys::put_u16;
-use sdl3::sys::put_u32;
-use sdl3::sys::put_u64;
-use sdl3::sys::put_f32;
+use sdl3::sys::c_cell;
+use sdl3::sys::c_text;
+use sdl3::sys::word_size;
 use sdl3::sys::EVENT_SIZE;
 
 /// `SDL_EventType` values.
@@ -208,26 +202,180 @@ enum Event {
     Other(int),
 }
 
+// The `SDL_Event` members coil reads and writes. Every one starts with the
+// common header (type, reserved, timestamp); the union is 128 bytes.
+
+extern struct SDL_WindowEvent {
+    type_: uint32,
+    reserved: uint32,
+    timestamp: uint64,
+    windowID: uint32,
+    data1: int32,
+    data2: int32,
+};
+
+extern struct SDL_DisplayEvent {
+    type_: uint32,
+    reserved: uint32,
+    timestamp: uint64,
+    displayID: uint32,
+    data1: int32,
+    data2: int32,
+};
+
+extern struct SDL_KeyboardEvent {
+    type_: uint32,
+    reserved: uint32,
+    timestamp: uint64,
+    windowID: uint32,
+    which: uint32,
+    scancode: uint32,
+    key: uint32,
+    mod_: uint16,
+    raw: uint16,
+    down: uint8,
+    repeat: uint8,
+};
+
+extern struct SDL_TextInputEvent {
+    type_: uint32,
+    reserved: uint32,
+    timestamp: uint64,
+    windowID: uint32,
+    text: ptr<byte>,
+};
+
+extern struct SDL_TextEditingEvent {
+    type_: uint32,
+    reserved: uint32,
+    timestamp: uint64,
+    windowID: uint32,
+    text: ptr<byte>,
+    start: int32,
+    length: int32,
+};
+
+extern struct SDL_MouseMotionEvent {
+    type_: uint32,
+    reserved: uint32,
+    timestamp: uint64,
+    windowID: uint32,
+    which: uint32,
+    state: uint32,
+    x: float32,
+    y: float32,
+    xrel: float32,
+    yrel: float32,
+};
+
+extern struct SDL_MouseButtonEvent {
+    type_: uint32,
+    reserved: uint32,
+    timestamp: uint64,
+    windowID: uint32,
+    which: uint32,
+    button: uint8,
+    down: uint8,
+    clicks: uint8,
+    padding: uint8,
+    x: float32,
+    y: float32,
+};
+
+extern struct SDL_MouseWheelEvent {
+    type_: uint32,
+    reserved: uint32,
+    timestamp: uint64,
+    windowID: uint32,
+    which: uint32,
+    x: float32,
+    y: float32,
+    direction: uint32,
+    mouse_x: float32,
+    mouse_y: float32,
+    integer_x: int32,
+    integer_y: int32,
+};
+
+extern struct SDL_GamepadDeviceEvent {
+    type_: uint32,
+    reserved: uint32,
+    timestamp: uint64,
+    which: uint32,
+};
+
+extern struct SDL_GamepadAxisEvent {
+    type_: uint32,
+    reserved: uint32,
+    timestamp: uint64,
+    which: uint32,
+    axis: uint8,
+    padding1: uint8,
+    padding2: uint8,
+    padding3: uint8,
+    value: int16,
+    padding4: uint16,
+};
+
+extern struct SDL_GamepadButtonEvent {
+    type_: uint32,
+    reserved: uint32,
+    timestamp: uint64,
+    which: uint32,
+    button: uint8,
+    down: uint8,
+    padding1: uint8,
+    padding2: uint8,
+};
+
+extern struct SDL_DropEvent {
+    type_: uint32,
+    reserved: uint32,
+    timestamp: uint64,
+    windowID: uint32,
+    x: float32,
+    y: float32,
+    source: ptr<byte>,
+    data: ptr<byte>,
+};
+
+// `SDL_UserEvent` up to its two `void *`s, which follow `code` as words of
+// the target's pointer size (`Events::user_word`): coil carries them as
+// numbers, which a typed pointer can't hold.
+extern struct SDL_UserEventHead {
+    type_: uint32,
+    reserved: uint32,
+    timestamp: uint64,
+    windowID: uint32,
+    code: int32,
+};
+
 /// The event queue (every function is static).
 class Events {}
 
 impl Events {
     /// Next pending event, or `None` when the queue is empty.
     pub static fn poll() -> Option<Event> {
-        let b = zeros(EVENT_SIZE);
-        if !SDL_PollEvent(b) {
-            return Option::None;
-        }
-        return Option::Some(Events::decode(b));
+        let cell = c_cell(EVENT_SIZE);
+        let got = if SDL_PollEvent(cell) {
+            Option::Some(Events::read(cell))
+        } else {
+            Option::None
+        };
+        SDL_free_ptr(cell);
+        return got;
     }
 
     /// Next event, waiting up to `ms` milliseconds (-1: for ever).
     pub static fn wait(int ms) -> Option<Event> {
-        let b = zeros(EVENT_SIZE);
-        if !SDL_WaitEventTimeout(b, ms) {
-            return Option::None;
-        }
-        return Option::Some(Events::decode(b));
+        let cell = c_cell(EVENT_SIZE);
+        let got = if SDL_WaitEventTimeout(cell, ms) {
+            Option::Some(Events::read(cell))
+        } else {
+            Option::None
+        };
+        SDL_free_ptr(cell);
+        return got;
     }
 
     /// Gathers input from the OS without taking events off the queue
@@ -247,9 +395,27 @@ impl Events {
         };
     }
 
-    /// Decodes an `SDL_Event` (128 bytes).
+    /// Decodes the bytes of an `SDL_Event` (128 bytes, laid out for the
+    /// target).
     pub static fn decode(Vec<byte> b) -> Event {
-        let t = u32_at(b, 0);
+        let cell = c_cell(EVENT_SIZE);
+        let _ = SDL_memcpy_in(
+            cell,
+            b,
+            if b.len() < EVENT_SIZE {
+                b.len()
+            } else {
+                EVENT_SIZE
+            },
+        );
+        let e = Events::read(cell);
+        SDL_free_ptr(cell);
+        return e;
+    }
+
+    /// Decodes the `SDL_Event` at `cell` (strings are copied out).
+    pub static fn read(ptr cell) -> Event {
+        let t = (cell as ptr<uint32>).read();
         if t == QUIT {
             return Event::Quit;
         }
@@ -257,126 +423,182 @@ impl Events {
             return Event::Terminating;
         }
         if t >= WINDOW_FIRST && t <= WINDOW_LAST {
-            return Event::Window(t, u32_at(b, 16), i32_at(b, 20), i32_at(b, 24));
+            let w = (cell as ptr<SDL_WindowEvent>).read();
+            return Event::Window(t, w.windowID, w.data1, w.data2);
         }
         if t >= DISPLAY_FIRST && t <= DISPLAY_LAST {
-            return Event::Display(t, u32_at(b, 16), i32_at(b, 20));
+            let d = (cell as ptr<SDL_DisplayEvent>).read();
+            return Event::Display(t, d.displayID, d.data1);
         }
-        if t == KEY_DOWN {
-            return Event::KeyDown(
-                u32_at(b, 16),
-                u32_at(b, 24),
-                u32_at(b, 28),
-                u16_at(b, 32),
-                u8_at(b, 37) != 0,
-            );
-        }
-        if t == KEY_UP {
-            return Event::KeyUp(u32_at(b, 16), u32_at(b, 24), u32_at(b, 28), u16_at(b, 32));
+        if t == KEY_DOWN || t == KEY_UP {
+            let k = (cell as ptr<SDL_KeyboardEvent>).read();
+            return if t == KEY_DOWN {
+                Event::KeyDown(k.windowID, k.scancode, k.key, k.mod_, k.repeat != 0)
+            } else {
+                Event::KeyUp(k.windowID, k.scancode, k.key, k.mod_)
+            };
         }
         if t == TEXT_INPUT {
-            return Event::TextInput(u32_at(b, 16), c_string(u64_at(b, 24)));
+            let x = (cell as ptr<SDL_TextInputEvent>).read();
+            return Event::TextInput(x.windowID, c_text(x.text));
         }
         if t == TEXT_EDITING {
-            return Event::TextEditing(
-                u32_at(b, 16),
-                c_string(u64_at(b, 24)),
-                i32_at(b, 32),
-                i32_at(b, 36),
-            );
+            let x = (cell as ptr<SDL_TextEditingEvent>).read();
+            return Event::TextEditing(x.windowID, c_text(x.text), x.start, x.length);
         }
         if t == MOUSE_MOTION {
+            let m = (cell as ptr<SDL_MouseMotionEvent>).read();
             return Event::MouseMotion(
-                u32_at(b, 16),
-                u32_at(b, 20),
-                f32_at(b, 28),
-                f32_at(b, 32),
-                f32_at(b, 36),
-                f32_at(b, 40),
+                m.windowID,
+                m.which,
+                m.x as float,
+                m.y as float,
+                m.xrel as float,
+                m.yrel as float,
             );
         }
         if t == MOUSE_BUTTON_DOWN || t == MOUSE_BUTTON_UP {
-            let w = u32_at(b, 16);
-            let m = u32_at(b, 20);
-            let button = u8_at(b, 24);
-            let clicks = u8_at(b, 26);
-            let x = f32_at(b, 28);
-            let y = f32_at(b, 32);
+            let m = (cell as ptr<SDL_MouseButtonEvent>).read();
             return if t == MOUSE_BUTTON_DOWN {
-                Event::MouseDown(w, m, button, clicks, x, y)
+                Event::MouseDown(
+                    m.windowID,
+                    m.which,
+                    m.button,
+                    m.clicks,
+                    m.x as float,
+                    m.y as float,
+                )
             } else {
-                Event::MouseUp(w, m, button, clicks, x, y)
+                Event::MouseUp(m.windowID, m.which, m.button, m.clicks, m.x as float, m.y as float)
             };
         }
         if t == MOUSE_WHEEL {
-            let flip = u32_at(b, 32) == 1;
-            let fx = f32_at(b, 24);
-            let fy = f32_at(b, 28);
-            let ix = i32_at(b, 44);
-            let iy = i32_at(b, 48);
-            if flip {
+            let m = (cell as ptr<SDL_MouseWheelEvent>).read();
+            let fx = m.x as float;
+            let fy = m.y as float;
+            let ix = m.integer_x;
+            let iy = m.integer_y;
+            if m.direction == 1 {
                 fx = -fx;
                 fy = -fy;
                 ix = -ix;
                 iy = -iy;
             }
             return Event::MouseWheel(
-                u32_at(b, 16),
-                u32_at(b, 20),
+                m.windowID,
+                m.which,
                 fx,
                 fy,
-                f32_at(b, 36),
-                f32_at(b, 40),
+                m.mouse_x as float,
+                m.mouse_y as float,
                 ix,
                 iy,
             );
         }
-        if t == GAMEPAD_ADDED {
-            return Event::GamepadAdded(u32_at(b, 16));
-        }
-        if t == GAMEPAD_REMOVED {
-            return Event::GamepadRemoved(u32_at(b, 16));
-        }
-        if t == GAMEPAD_REMAPPED {
-            return Event::GamepadRemapped(u32_at(b, 16));
+        if t == GAMEPAD_ADDED || t == GAMEPAD_REMOVED || t == GAMEPAD_REMAPPED {
+            let id = (cell as ptr<SDL_GamepadDeviceEvent>).read().which;
+            return if t == GAMEPAD_ADDED {
+                Event::GamepadAdded(id)
+            } else if t == GAMEPAD_REMOVED {
+                Event::GamepadRemoved(id)
+            } else {
+                Event::GamepadRemapped(id)
+            };
         }
         if t == GAMEPAD_AXIS_MOTION {
-            return Event::GamepadAxis(u32_at(b, 16), u8_at(b, 20), i16_at(b, 24));
+            let a = (cell as ptr<SDL_GamepadAxisEvent>).read();
+            return Event::GamepadAxis(a.which, a.axis, a.value);
         }
-        if t == GAMEPAD_BUTTON_DOWN {
-            return Event::GamepadDown(u32_at(b, 16), u8_at(b, 20));
+        if t == GAMEPAD_BUTTON_DOWN || t == GAMEPAD_BUTTON_UP {
+            let g = (cell as ptr<SDL_GamepadButtonEvent>).read();
+            return if t == GAMEPAD_BUTTON_DOWN {
+                Event::GamepadDown(g.which, g.button)
+            } else {
+                Event::GamepadUp(g.which, g.button)
+            };
         }
-        if t == GAMEPAD_BUTTON_UP {
-            return Event::GamepadUp(u32_at(b, 16), u8_at(b, 20));
-        }
-        if t == DROP_FILE {
-            return Event::DropFile(u32_at(b, 16), c_string(u64_at(b, 40)));
-        }
-        if t == DROP_TEXT {
-            return Event::DropText(u32_at(b, 16), c_string(u64_at(b, 40)));
+        if t == DROP_FILE || t == DROP_TEXT {
+            let d = (cell as ptr<SDL_DropEvent>).read();
+            return if t == DROP_FILE {
+                Event::DropFile(d.windowID, c_text(d.data))
+            } else {
+                Event::DropText(d.windowID, c_text(d.data))
+            };
         }
         if t >= USER && t < 0xffff {
-            return Event::User(t, u32_at(b, 16), i32_at(b, 20), u64_at(b, 24), u64_at(b, 32));
+            let u = (cell as ptr<SDL_UserEventHead>).read();
+            return Event::User(
+                t,
+                u.windowID,
+                u.code,
+                Events::user_word(cell, 0),
+                Events::user_word(cell, 1),
+            );
         }
         return Event::Other(t);
     }
 
-    /// Encodes `e` as an `SDL_Event`; None for events SDL can't take from
-    /// the app (text and drops carry pointers SDL would not own).
+    /// Encodes `e` as the bytes of an `SDL_Event`; None for events SDL
+    /// can't take from the app (text and drops carry pointers SDL would not
+    /// own).
     pub static fn encode(Event e) -> Option<Vec<byte>> {
-        let b = zeros(EVENT_SIZE);
-        let ok = match e {
-            Event::Quit => ev_head(b, QUIT, 0),
-            Event::Terminating => ev_head(b, TERMINATING, 0),
+        let cell = c_cell(EVENT_SIZE);
+        let out = if Events::write(cell, e) {
+            let b = zeros(EVENT_SIZE);
+            let _ = SDL_memcpy_out(b, cell, EVENT_SIZE);
+            Option::Some(b)
+        } else {
+            Option::None
+        };
+        SDL_free_ptr(cell);
+        return out;
+    }
+
+    /// Queues `e` (thread safe). Text input and drops can't be pushed:
+    /// carry them in a `User` event of the app's own.
+    pub static fn push(Event e) -> Result<(), string> {
+        let cell = c_cell(EVENT_SIZE);
+        let r = if Events::write(cell, e) {
+            Sdl::check(SDL_PushEvent(cell), "SDL_PushEvent")
+        } else {
+            Result::Err("Events::push: SDL can't take this event from the app")
+        };
+        SDL_free_ptr(cell);
+        return r;
+    }
+
+    /// Writes `e` into the zeroed `SDL_Event` at `cell`; false for events
+    /// SDL can't take from the app.
+    static fn write(ptr cell, Event e) -> bool {
+        return match e {
+            Event::Quit => ev_head(cell, QUIT),
+            Event::Terminating => ev_head(cell, TERMINATING),
             Event::Window(kind, w, d1, d2) => {
-                ev_head(b, kind, w);
-                put_u32(b, 20, d1);
-                put_u32(b, 24, d2);
+                (cell as ptr<SDL_WindowEvent>)
+                    .write(
+                        {
+                            type_: kind,
+                            reserved: 0,
+                            timestamp: 0,
+                            windowID: w,
+                            data1: d1,
+                            data2: d2,
+                        },
+                    );
                 true
             },
             Event::Display(kind, d, d1) => {
-                ev_head(b, kind, d);
-                put_u32(b, 20, d1);
+                (cell as ptr<SDL_DisplayEvent>)
+                    .write(
+                        {
+                            type_: kind,
+                            reserved: 0,
+                            timestamp: 0,
+                            displayID: d,
+                            data1: d1,
+                            data2: 0,
+                        },
+                    );
                 true
             },
             Event::KeyDown(
@@ -385,21 +607,8 @@ impl Events {
                 key,
                 mods,
                 repeat,
-            ) => {
-                ev_key(b, KEY_DOWN, w, sc, key, mods);
-                put_u8(b, 36, 1);
-                put_u8(
-                    b,
-                    37,
-                    if repeat {
-                        1
-                    } else {
-                        0
-                    },
-                );
-                true
-            },
-            Event::KeyUp(w, sc, key, mods) => ev_key(b, KEY_UP, w, sc, key, mods),
+            ) => ev_key(cell, KEY_DOWN, w, sc, key, mods, repeat),
+            Event::KeyUp(w, sc, key, mods) => ev_key(cell, KEY_UP, w, sc, key, mods, false),
             Event::MouseMotion(
                 w,
                 m,
@@ -408,12 +617,21 @@ impl Events {
                 dx,
                 dy,
             ) => {
-                ev_head(b, MOUSE_MOTION, w);
-                put_u32(b, 20, m);
-                put_f32(b, 28, x);
-                put_f32(b, 32, y);
-                put_f32(b, 36, dx);
-                put_f32(b, 40, dy);
+                (cell as ptr<SDL_MouseMotionEvent>)
+                    .write(
+                        {
+                            type_: MOUSE_MOTION,
+                            reserved: 0,
+                            timestamp: 0,
+                            windowID: w,
+                            which: m,
+                            state: 0,
+                            x: x as float32,
+                            y: y as float32,
+                            xrel: dx as float32,
+                            yrel: dy as float32,
+                        },
+                    );
                 true
             },
             Event::MouseDown(
@@ -423,7 +641,7 @@ impl Events {
                 clicks,
                 x,
                 y,
-            ) => ev_button(b, MOUSE_BUTTON_DOWN, w, m, button, clicks, x, y),
+            ) => ev_button(cell, MOUSE_BUTTON_DOWN, w, m, button, clicks, x, y),
             Event::MouseUp(
                 w,
                 m,
@@ -431,7 +649,7 @@ impl Events {
                 clicks,
                 x,
                 y,
-            ) => ev_button(b, MOUSE_BUTTON_UP, w, m, button, clicks, x, y),
+            ) => ev_button(cell, MOUSE_BUTTON_UP, w, m, button, clicks, x, y),
             Event::MouseWheel(
                 w,
                 m,
@@ -442,36 +660,48 @@ impl Events {
                 ix,
                 iy,
             ) => {
-                ev_head(b, MOUSE_WHEEL, w);
-                put_u32(b, 20, m);
-                put_f32(b, 24, x);
-                put_f32(b, 28, y);
-                put_f32(b, 36, mx);
-                put_f32(b, 40, my);
-                put_u32(b, 44, ix);
-                put_u32(b, 48, iy);
+                (cell as ptr<SDL_MouseWheelEvent>)
+                    .write(
+                        {
+                            type_: MOUSE_WHEEL,
+                            reserved: 0,
+                            timestamp: 0,
+                            windowID: w,
+                            which: m,
+                            x: x as float32,
+                            y: y as float32,
+                            direction: 0,
+                            mouse_x: mx as float32,
+                            mouse_y: my as float32,
+                            integer_x: ix,
+                            integer_y: iy,
+                        },
+                    );
                 true
             },
-            Event::GamepadAdded(id) => ev_head(b, GAMEPAD_ADDED, id),
-            Event::GamepadRemoved(id) => ev_head(b, GAMEPAD_REMOVED, id),
-            Event::GamepadRemapped(id) => ev_head(b, GAMEPAD_REMAPPED, id),
+            Event::GamepadAdded(id) => ev_pad(cell, GAMEPAD_ADDED, id),
+            Event::GamepadRemoved(id) => ev_pad(cell, GAMEPAD_REMOVED, id),
+            Event::GamepadRemapped(id) => ev_pad(cell, GAMEPAD_REMAPPED, id),
             Event::GamepadAxis(id, axis, value) => {
-                ev_head(b, GAMEPAD_AXIS_MOTION, id);
-                put_u8(b, 20, axis);
-                put_u16(b, 24, value);
+                (cell as ptr<SDL_GamepadAxisEvent>)
+                    .write(
+                        {
+                            type_: GAMEPAD_AXIS_MOTION,
+                            reserved: 0,
+                            timestamp: 0,
+                            which: id,
+                            axis: axis,
+                            padding1: 0,
+                            padding2: 0,
+                            padding3: 0,
+                            value: value,
+                            padding4: 0,
+                        },
+                    );
                 true
             },
-            Event::GamepadDown(id, button) => {
-                ev_head(b, GAMEPAD_BUTTON_DOWN, id);
-                put_u8(b, 20, button);
-                put_u8(b, 21, 1);
-                true
-            },
-            Event::GamepadUp(id, button) => {
-                ev_head(b, GAMEPAD_BUTTON_UP, id);
-                put_u8(b, 20, button);
-                true
-            },
+            Event::GamepadDown(id, button) => ev_pad_button(cell, GAMEPAD_BUTTON_DOWN, id, button),
+            Event::GamepadUp(id, button) => ev_pad_button(cell, GAMEPAD_BUTTON_UP, id, button),
             Event::User(
                 t,
                 w,
@@ -479,55 +709,114 @@ impl Events {
                 d1,
                 d2,
             ) => {
-                ev_head(b, t, w);
-                put_u32(b, 20, code);
-                put_u64(b, 24, d1);
-                put_u64(b, 32, d2);
+                (cell as ptr<SDL_UserEventHead>)
+                    .write({ type_: t, reserved: 0, timestamp: 0, windowID: w, code: code });
+                Events::set_user_word(cell, 0, d1);
+                Events::set_user_word(cell, 1, d2);
                 true
             },
             default => false,
         };
-        if !ok {
-            return Option::None;
-        }
-        return Option::Some(b);
     }
 
-    /// Queues `e` (thread safe). Text input and drops can't be pushed:
-    /// carry them in a `User` event of the app's own.
-    pub static fn push(Event e) -> Result<(), string> {
-        return match Events::encode(e) {
-            Option::Some(b) => Sdl::check(SDL_PushEvent(b), "SDL_PushEvent"),
-            Option::None => Result::Err("Events::push: SDL can't take this event from the app"),
+    /// `data1` (`i` 0) or `data2` (`i` 1) of the `SDL_UserEvent` at `cell`:
+    /// words of the target's pointer size after the 24-byte head.
+    static fn user_word(ptr cell, int i) -> int {
+        return if word_size() == 4 {
+            (cell as ptr<uint32>).at(6 + i).read()
+        } else {
+            (cell as ptr<uint64>).at(3 + i).read()
         };
     }
+
+    static fn set_user_word(ptr cell, int i, int v) {
+        if word_size() == 4 {
+            (cell as ptr<uint32>).at(6 + i).write(v);
+        } else {
+            (cell as ptr<uint64>).at(3 + i).write(v);
+        }
+    }
 }
 
-fn ev_head(Vec<byte> b, int t, int id) -> bool {
-    put_u32(b, 0, t);
-    put_u32(b, 16, id);
+fn ev_head(ptr cell, int t) -> bool {
+    (cell as ptr<uint32>).write(t);
     return true;
 }
 
-fn ev_key(Vec<byte> b, int t, int w, int sc, int key, int mods) -> bool {
-    ev_head(b, t, w);
-    put_u32(b, 24, sc);
-    put_u32(b, 28, key);
-    put_u16(b, 32, mods);
+fn ev_pad(ptr cell, int t, int id) -> bool {
+    (cell as ptr<SDL_GamepadDeviceEvent>).write({ type_: t, reserved: 0, timestamp: 0, which: id });
     return true;
 }
 
-fn ev_button(Vec<byte> b, int t, int w, int m, int button, int clicks, float x, float y) -> bool {
-    ev_head(b, t, w);
-    put_u32(b, 20, m);
-    put_u8(b, 24, button);
-    put_u8(b, 25, if t == MOUSE_BUTTON_DOWN {
-        1
-    } else {
-        0
-    });
-    put_u8(b, 26, clicks);
-    put_f32(b, 28, x);
-    put_f32(b, 32, y);
+fn ev_pad_button(ptr cell, int t, int id, int button) -> bool {
+    (cell as ptr<SDL_GamepadButtonEvent>)
+        .write(
+            {
+                type_: t,
+                reserved: 0,
+                timestamp: 0,
+                which: id,
+                button: button,
+                down: if t == GAMEPAD_BUTTON_DOWN {
+                    1
+                } else {
+                    0
+                },
+                padding1: 0,
+                padding2: 0,
+            },
+        );
+    return true;
+}
+
+fn ev_key(ptr cell, int t, int w, int sc, int key, int mods, bool repeat) -> bool {
+    (cell as ptr<SDL_KeyboardEvent>)
+        .write(
+            {
+                type_: t,
+                reserved: 0,
+                timestamp: 0,
+                windowID: w,
+                which: 0,
+                scancode: sc,
+                key: key,
+                mod_: mods,
+                raw: 0,
+                down: if t == KEY_DOWN {
+                    1
+                } else {
+                    0
+                },
+                repeat: if repeat {
+                    1
+                } else {
+                    0
+                },
+            },
+        );
+    return true;
+}
+
+fn ev_button(ptr cell, int t, int w, int m, int button, int clicks, float x, float y) -> bool {
+    (cell as ptr<SDL_MouseButtonEvent>)
+        .write(
+            {
+                type_: t,
+                reserved: 0,
+                timestamp: 0,
+                windowID: w,
+                which: m,
+                button: button,
+                down: if t == MOUSE_BUTTON_DOWN {
+                    1
+                } else {
+                    0
+                },
+                clicks: clicks,
+                padding: 0,
+                x: x as float32,
+                y: y as float32,
+            },
+        );
     return true;
 }

@@ -47,8 +47,13 @@ while running {
 - Every function hangs off a type (`Sdl::init`, `Events::poll`,
   `Keyboard::held`), so names never clash between modules.
 - Failures are `Result<_, string>` carrying `SDL_GetError()`.
-- C pointers are `int`s: `Window.ptr`, `Gamepad.ptr`, `AudioStream.ptr`,
+- Handles are `int`s: `Window.ptr`, `Gamepad.ptr`, `AudioStream.ptr`,
   VkInstance and VkSurfaceKHR. That is what native code takes.
+- Memory coil reads is typed: SDL's structs with a pointer in them
+  (`SDL_DisplayMode`, the text, drop and other `SDL_Event` members) are
+  `extern struct`s read through `ptr<T>`, and its arrays are `ptr<T>` read
+  with `at(i)`, so their layout follows the target (4-byte pointers on
+  wasm32). `Events::read(cell)` decodes an `SDL_Event` in C memory.
 - Windows, gamepads, cursors and audio streams close in `close()` or their
   finalizer.
 - Events name windows by id (`Window::id`, `Window::from_id`) and gamepads by
@@ -140,7 +145,8 @@ Needs SDL 3.2 or later and a 64-bit little-endian target.
 target) links SDL3 from Emscripten's port with `--link-arg -sUSE_SDL=3`
 and writes a page that runs the program on its canvas. A `while` loop ends
 each frame with `task::next_frame()`, which hands the frame back to the
-browser. `examples/web/bounce.coil` is a square bouncing on the canvas:
+browser. `examples/web/bounce.coil` is a square bouncing on the canvas; a
+click moves it to the pointer and typed text is printed below:
 
 ```bash
 coil package --allow-dload SDL3 --root src --target wasm32-unknown-emscripten \
@@ -148,11 +154,9 @@ coil package --allow-dload SDL3 --root src --target wasm32-unknown-emscripten \
 python3 -m http.server   # then open http://localhost:8000/bounce.html
 ```
 
-emsdk must be on `PATH` (emcc links the module). wasm32 is a 32-bit target:
-the struct layouts `src/sdl3` hard-codes are the 64-bit ones, so what reads
-a pointer out of an SDL struct (text and drop events, display modes, audio
-specs) is wrong there for now; windows, renderer calls, key, mouse and quit
-events work.
+emsdk must be on `PATH` (emcc links the module). wasm32 is a 32-bit target;
+the structs `src/sdl3` reads are laid out for it (see Conventions), so
+text, drop, mouse and key events read the same as on the desktop.
 
 ## Known SDL issue
 

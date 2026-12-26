@@ -1,7 +1,11 @@
 // sdl3::sys — the SDL3 C API as Coil `extern` declarations, called directly
-// (no C shim). Pointers (windows, gamepads, streams, C strings, arrays) are
-// `int` words: SDL hands them out and takes them back unchanged. Structs and
-// out-parameters go through `Bytes` buffers, read with the helpers below
+// (no C shim). Handles SDL hands out and takes back unchanged (windows,
+// gamepads, streams, cursors) are `int` words. Memory Coil reads is typed:
+// a struct with a pointer in it is an `extern struct` read through a
+// `ptr<T>` (`SDL_Event`'s text and drop events, `SDL_DisplayMode`), so its
+// layout follows the target's pointer size (4 bytes on wasm32, 8 elsewhere),
+// and SDL's arrays are `ptr<T>` read with `at(i)`. Out-parameters of fixed
+// layout go through `Bytes` buffers, read with the helpers below
 // (little-endian, the byte order of every target SDL3 and coil build for).
 // Layouts and constants match SDL 3.2 and later; `make layout-check`
 // compares them with the installed headers.
@@ -10,7 +14,8 @@
 // vulkan, audio) are the API to use; these declarations are public for what
 // they do not cover yet.
 
-use ffi::types::Bytes;
+use ffi::types::{Bytes, ConstBytes};
+use target;
 use prelude::ffi::{f32_bits, f32_from_bits};
 
 extern "SDL3" {
@@ -34,6 +39,18 @@ extern "SDL3" {
     fn SDL_free(int p);
     fn SDL_memcpy(Bytes dst, int src, int n) -> int;
     fn SDL_strlen(int s) -> int;
+    // The same on typed C memory (event cells, SDL's arrays and strings).
+    fn SDL_malloc(int n) -> ptr;
+    #[symbol("SDL_free")]
+    fn SDL_free_ptr(ptr p);
+    #[symbol("SDL_memcpy")]
+    fn SDL_memcpy_in(ptr dst, ConstBytes src, int n) -> ptr;
+    #[symbol("SDL_memcpy")]
+    fn SDL_memcpy_out(Bytes dst, ptr src, int n) -> ptr;
+    #[symbol("SDL_memset")]
+    fn SDL_memset_ptr(ptr dst, int32 c, int n) -> ptr;
+    #[symbol("SDL_strlen")]
+    fn SDL_strlen_ptr(ptr<byte> s) -> int;
     fn SDL_setenv_unsafe(string name, string value, int overwrite) -> int;
     fn SDL_getenv(string name) -> int;
 
@@ -69,8 +86,8 @@ extern "SDL3" {
     fn SDL_SetWindowPosition(int window, int x, int y) -> bool;
     fn SDL_GetWindowFlags(int window) -> int;
     fn SDL_SetWindowFullscreen(int window, bool on) -> bool;
-    fn SDL_SetWindowFullscreenMode(int window, int mode_or_null) -> bool;
-    fn SDL_GetWindowFullscreenMode(int window) -> int;
+    fn SDL_SetWindowFullscreenMode(int window, ptr<SDL_DisplayMode> mode_or_null) -> bool;
+    fn SDL_GetWindowFullscreenMode(int window) -> ptr<SDL_DisplayMode>;
     fn SDL_SetWindowBordered(int window, bool on) -> bool;
     fn SDL_SetWindowResizable(int window, bool on) -> bool;
     fn SDL_ShowWindow(int window) -> bool;
@@ -91,15 +108,15 @@ extern "SDL3" {
     fn SDL_TextInputActive(int window) -> bool;
 
     // Displays.
-    fn SDL_GetDisplays(Bytes count) -> int;
+    fn SDL_GetDisplays(Bytes count) -> ptr<uint32>;
     fn SDL_GetPrimaryDisplay() -> int;
     fn SDL_GetDisplayName(int display) -> int;
     fn SDL_GetDisplayBounds(int display, Bytes rect) -> bool;
     fn SDL_GetDisplayUsableBounds(int display, Bytes rect) -> bool;
     fn SDL_GetDisplayContentScale(int display) -> float32;
-    fn SDL_GetFullscreenDisplayModes(int display, Bytes count) -> int;
-    fn SDL_GetDesktopDisplayMode(int display) -> int;
-    fn SDL_GetCurrentDisplayMode(int display) -> int;
+    fn SDL_GetFullscreenDisplayModes(int display, Bytes count) -> ptr<ptr<SDL_DisplayMode>>;
+    fn SDL_GetDesktopDisplayMode(int display) -> ptr<SDL_DisplayMode>;
+    fn SDL_GetCurrentDisplayMode(int display) -> ptr<SDL_DisplayMode>;
     fn SDL_GetClosestFullscreenDisplayMode(
         int display,
         int w,
@@ -110,14 +127,14 @@ extern "SDL3" {
     ) -> bool;
 
     // Events.
-    fn SDL_PollEvent(Bytes event) -> bool;
-    fn SDL_WaitEventTimeout(Bytes event, int ms) -> bool;
+    fn SDL_PollEvent(ptr event) -> bool;
+    fn SDL_WaitEventTimeout(ptr event, int ms) -> bool;
     fn SDL_PumpEvents();
     fn SDL_RegisterEvents(int n) -> int;
-    fn SDL_PushEvent(Bytes event) -> bool;
+    fn SDL_PushEvent(ptr event) -> bool;
 
     // Keyboard.
-    fn SDL_GetKeyboardState(Bytes count) -> int;
+    fn SDL_GetKeyboardState(Bytes count) -> ptr<uint8>;
     fn SDL_GetModState() -> int;
     fn SDL_GetScancodeName(int scancode) -> string;
     fn SDL_GetScancodeFromName(string name) -> int;
@@ -142,7 +159,7 @@ extern "SDL3" {
     fn SDL_HasClipboardText() -> bool;
 
     // Gamepads.
-    fn SDL_GetGamepads(Bytes count) -> int;
+    fn SDL_GetGamepads(Bytes count) -> ptr<uint32>;
     fn SDL_IsGamepad(int id) -> bool;
     fn SDL_OpenGamepad(int id) -> int;
     fn SDL_CloseGamepad(int gamepad);
@@ -161,7 +178,7 @@ extern "SDL3" {
     fn SDL_Vulkan_LoadLibrary(int path_or_null) -> bool;
     fn SDL_Vulkan_UnloadLibrary();
     fn SDL_Vulkan_GetVkGetInstanceProcAddr() -> int;
-    fn SDL_Vulkan_GetInstanceExtensions(Bytes count) -> int;
+    fn SDL_Vulkan_GetInstanceExtensions(Bytes count) -> ptr<ptr<byte>>;
     fn SDL_Vulkan_CreateSurface(int window, int instance, int allocator, Bytes surface) -> bool;
     fn SDL_Vulkan_DestroySurface(int instance, int surface, int allocator);
 
@@ -188,6 +205,20 @@ extern "SDL3" {
     fn SDL_ClearAudioStream(int stream) -> bool;
     fn SDL_DestroyAudioStream(int stream);
 }
+
+// `SDL_DisplayMode`. `internal` is SDL's own pointer: its size, and so the
+// struct's, follows the target.
+extern struct SDL_DisplayMode {
+    displayID: uint32,
+    format: uint32,
+    w: int32,
+    h: int32,
+    pixel_density: float32,
+    refresh_rate: float32,
+    refresh_rate_numerator: int32,
+    refresh_rate_denominator: int32,
+    internal: ptr,
+};
 
 // ---- constants (SDL_init.h, SDL_video.h, SDL_events.h, SDL_audio.h)
 
@@ -235,6 +266,8 @@ const AUDIO_DEVICE_DEFAULT_PLAYBACK: int = 0xffffffff;
 
 const EVENT_SIZE: int = 128;
 
+/// `sizeof(SDL_DisplayMode)` on 64-bit targets: the largest it is, so a
+/// buffer of this size holds one on every target.
 const DISPLAY_MODE_SIZE: int = 40;
 
 // ---- reading C memory
@@ -332,18 +365,17 @@ fn s32(int v) -> int {
 }
 
 /// The `count` C `uint32_t`s of an SDL-allocated array, which is freed.
-fn take_u32_array(int p, int count) -> Vec<int> {
+fn take_u32_array(ptr<uint32> p, int count) -> Vec<int> {
     let out: Vec<int> = [];
-    if p == 0 {
+    if p.is_null() {
         return out;
     }
-    let b = read_mem(p, count * 4);
     let i = 0;
     while i < count {
-        out.push(u32_at(b, i * 4));
+        out.push(p.at(i).read());
         i += 1;
     }
-    SDL_free(p);
+    SDL_free_ptr(p as ptr);
     return out;
 }
 
@@ -365,20 +397,38 @@ fn put_f32(Vec<byte> b, int o, float v) {
     put_u32(b, o, f32_bits(v));
 }
 
-/// The `count` pointers of an SDL-allocated `T **` array (the array is not
-/// freed: the caller frees it with `SDL_free` once done with the entries).
-fn ptr_array(int p, int count) -> Vec<int> {
-    let out: Vec<int> = [];
-    if p == 0 {
-        return out;
+/// The NUL-terminated C string at `p` ("" for null), read through a typed
+/// pointer (a string field of an `extern struct`, an entry of a `char **`).
+fn c_text(ptr<byte> p) -> string {
+    if p.is_null() {
+        return "";
     }
-    let b = read_mem(p, count * 8);
-    let i = 0;
-    while i < count {
-        out.push(u64_at(b, i * 8));
-        i += 1;
+    let n = SDL_strlen_ptr(p);
+    let b = zeros(n);
+    if n > 0 {
+        let _ = SDL_memcpy_out(b, p as ptr, n);
     }
-    return out;
+    return string::from_bytes(b).ok() ?? "";
+}
+
+/// `n` zeroed bytes of C memory (an `SDL_Event` cell); free with
+/// `SDL_free_ptr`.
+fn c_cell(int n) -> ptr {
+    let p = SDL_malloc(n);
+    if p == ptr::null() {
+        panic "SDL_malloc: out of memory";
+    }
+    let _ = SDL_memset_ptr(p, 0, n);
+    return p;
+}
+
+/// The size of a C pointer on the target: 4 on wasm32, 8 elsewhere.
+fn word_size() -> int {
+    return if target::arch() == "wasm32" {
+        4
+    } else {
+        8
+    };
 }
 
 /// The bytes of `s` followed by a NUL, for a C `char *` field.

@@ -46,12 +46,11 @@ use sdl3::sys::SDL_GetFullscreenDisplayModes;
 use sdl3::sys::SDL_GetDesktopDisplayMode;
 use sdl3::sys::SDL_GetCurrentDisplayMode;
 use sdl3::sys::SDL_GetClosestFullscreenDisplayMode;
-use sdl3::sys::SDL_free;
 use sdl3::sys::zeros;
-use sdl3::sys::read_mem;
 use sdl3::sys::c_string;
 use sdl3::sys::take_u32_array;
-use sdl3::sys::ptr_array;
+use sdl3::sys::SDL_DisplayMode;
+use sdl3::sys::SDL_free_ptr;
 use sdl3::sys::u32_at;
 use sdl3::sys::i32_at;
 use sdl3::sys::f32_at;
@@ -139,12 +138,22 @@ impl DisplayMode {
         );
     }
 
-    /// The mode at C address `p` (none for null).
-    pub static fn at(int p) -> Option<DisplayMode> {
-        if p == 0 {
+    /// The mode SDL's `p` points at (none for null).
+    pub static fn at(ptr<SDL_DisplayMode> p) -> Option<DisplayMode> {
+        if p.is_null() {
             return Option::None;
         }
-        return Option::Some(DisplayMode::decode(read_mem(p, DISPLAY_MODE_SIZE)));
+        let m = p.read();
+        return Option::Some(
+            new DisplayMode(
+                m.displayID,
+                m.w,
+                m.h,
+                m.pixel_density as float,
+                m.refresh_rate as float,
+                m.format,
+            ),
+        );
     }
 }
 
@@ -204,12 +213,18 @@ impl Display {
         let c = zeros(4);
         let p = SDL_GetFullscreenDisplayModes(self.id, c);
         let out: Vec<DisplayMode> = [];
-        for m in ptr_array(p, i32_at(c, 0)) {
-            out.push(DisplayMode::decode(read_mem(m, DISPLAY_MODE_SIZE)));
+        if p.is_null() {
+            return out;
         }
-        if p != 0 {
-            SDL_free(p);
+        let i = 0;
+        while i < i32_at(c, 0) {
+            match DisplayMode::at(p.at(i).read()) {
+                Option::Some(m) => out.push(m),
+                Option::None => {},
+            }
+            i += 1;
         }
+        SDL_free_ptr(p as ptr);
         return out;
     }
 
@@ -342,7 +357,7 @@ impl Window {
         return match mode {
             Option::Some(m) => self.set_exclusive_mode(m),
             Option::None => Sdl::check(
-                SDL_SetWindowFullscreenMode(self.ptr, 0),
+                SDL_SetWindowFullscreenMode(self.ptr, ptr::null() as ptr<SDL_DisplayMode>),
                 "SDL_SetWindowFullscreenMode",
             ),
         };
@@ -352,22 +367,25 @@ impl Window {
         // SDL takes one of its own mode structs: find it in the display's list.
         let c = zeros(4);
         let p = SDL_GetFullscreenDisplayModes(m.display, c);
-        let found = 0;
-        for q in ptr_array(p, i32_at(c, 0)) {
-            let b = read_mem(q, DISPLAY_MODE_SIZE);
-            if found == 0 &&
-               i32_at(b, 8) == m.w &&
-               i32_at(b, 12) == m.h &&
-               f32_at(b, 20) == m.refresh &&
-               f32_at(b, 16) == m.density {
+        let found = ptr::null() as ptr<SDL_DisplayMode>;
+        let i = 0;
+        while !p.is_null() && i < i32_at(c, 0) {
+            let q = p.at(i).read();
+            let b = q.read();
+            if found.is_null() &&
+               b.w == m.w &&
+               b.h == m.h &&
+               b.refresh_rate as float == m.refresh &&
+               b.pixel_density as float == m.density {
                 found = q;
             }
+            i += 1;
         }
-        let ok = found != 0 && SDL_SetWindowFullscreenMode(self.ptr, found);
-        if p != 0 {
-            SDL_free(p);
+        let ok = !found.is_null() && SDL_SetWindowFullscreenMode(self.ptr, found);
+        if !p.is_null() {
+            SDL_free_ptr(p as ptr);
         }
-        if found == 0 {
+        if found.is_null() {
             return Result::Err("set_fullscreen_mode: no such mode on the display");
         }
         return Sdl::check(ok, "SDL_SetWindowFullscreenMode");
