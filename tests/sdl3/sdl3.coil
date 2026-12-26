@@ -41,6 +41,16 @@ use sdl3::sys::f32_at;
 use sdl3::sys::put_f32;
 use sdl3::sys::s32;
 use sdl3::sys::EVENT_SIZE;
+use sdl3::sys::c_cell;
+use sdl3::sys::SDL_free_ptr;
+use sdl3::events::SDL_TextInputEvent;
+use sdl3::events::SDL_DropEvent;
+use sdl3::events::TEXT_INPUT;
+use sdl3::events::DROP_FILE;
+
+extern "SDL3" {
+    fn SDL_strdup(string s) -> ptr<byte>;
+}
 
 fn up(int flags) {
     match Sdl::init(flags) {
@@ -343,6 +353,42 @@ test("events: user events and window events") {
     assert!(Events::push(Event::TextInput(0, "x")).is_err(), "text can't be pushed");
     w.close();
     Sdl::quit();
+}
+
+test("events with C strings read through their typed pointers") {
+    let cell = c_cell(EVENT_SIZE);
+    let typed = SDL_strdup("héllo");
+    (cell as ptr<SDL_TextInputEvent>).write({
+        type_: TEXT_INPUT,
+        reserved: 0,
+        timestamp: 0,
+        windowID: 9,
+        text: typed,
+    });
+    let ok = match Events::read(cell) {
+        Event::TextInput(w, t) => w == 9 && t == "héllo",
+        default => false,
+    };
+    assert!(ok, "text input");
+    let path = SDL_strdup("/tmp/a b.png");
+    (cell as ptr<SDL_DropEvent>).write({
+        type_: DROP_FILE,
+        reserved: 0,
+        timestamp: 0,
+        windowID: 3,
+        x: 1.5 as float32,
+        y: 2.5 as float32,
+        source: ptr::null() as ptr<byte>,
+        data: path,
+    });
+    ok = match Events::read(cell) {
+        Event::DropFile(w, f) => w == 3 && f == "/tmp/a b.png",
+        default => false,
+    };
+    assert!(ok, "drop file");
+    SDL_free_ptr(typed as ptr);
+    SDL_free_ptr(path as ptr);
+    SDL_free_ptr(cell);
 }
 
 test("event decoding of raw buffers") {

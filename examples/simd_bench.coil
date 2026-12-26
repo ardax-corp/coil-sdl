@@ -1,7 +1,7 @@
 use env::{var};
 use io::{stdout, write};
 use string::{format, to_bytes};
-use simd::{backend_name, mandel_fill_ns, mode_scalar, mode_auto};
+use sdl_simd::{backend_name, mandel_fill_ns, mode_scalar, mode_auto};
 
 fn parse_digits(string s) -> int {
     let bs = to_bytes(s);

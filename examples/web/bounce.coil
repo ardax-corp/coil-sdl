@@ -1,5 +1,6 @@
 // SDL3 in the browser: a square bouncing on a canvas, one move a frame
-// (`task::next_frame()` hands each frame back to the page). Build:
+// (`task::next_frame()` hands each frame back to the page). A click moves
+// the square to the pointer; typed text is printed under the canvas. Build:
 //
 //   coil package --allow-dload SDL3 --root src --target wasm32-unknown-emscripten \
 //       --link-arg -sUSE_SDL=3 -o bounce.html examples/web/bounce.coil
@@ -7,6 +8,7 @@
 // then serve the directory (`python3 -m http.server`) and open bounce.html.
 // The renderer calls are declared here: `sdl3::` has no renderer yet.
 use io::sync::println;
+use string::format;
 use ffi::types::{ConstBytes, Float32Buf};
 use sdl3::app::Sdl;
 use sdl3::app::INIT_VIDEO;
@@ -39,6 +41,7 @@ fn run() -> Result<(), string> {
     if r == 0 {
         return Result::Err("SDL_CreateRenderer: " + Sdl::error());
     }
+    let _ = win.start_text_input();
     let _ = println("SDL3 renderer up");
     let rect = Float32Buf::new(4);
     let x = 20.0;
@@ -57,6 +60,23 @@ fn run() -> Result<(), string> {
                 Option::Some(Event::Quit) => {
                     running = false;
                     more = false;
+                },
+                Option::Some(
+                    Event::MouseDown(
+                        _,
+                        _,
+                        button,
+                        _,
+                        mx,
+                        my,
+                    ),
+                ) => {
+                    let _ = println(format("click %i at %i,%i", button, mx as int, my as int));
+                    x = mx - size / 2.0;
+                    y = my - size / 2.0;
+                },
+                Option::Some(Event::TextInput(_, text)) => {
+                    let _ = println("typed " + text);
                 },
                 default => {},
             }

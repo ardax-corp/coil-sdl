@@ -1,5 +1,5 @@
 use sdl::{Window, Event, create, init, quit, use_dummy, ticks_ms};
-use simd::{present_mandel, backend_name, mode_auto, mode_scalar};
+use sdl_simd::{present_mandel, backend_name, mode_auto, mode_scalar};
 use clock::{mono_nanos};
 use env::{var};
 use io::{stdout, write};

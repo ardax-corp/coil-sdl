@@ -21,7 +21,6 @@ use sdl3::sys::SDL_SetClipboardText;
 use sdl3::sys::SDL_GetClipboardText;
 use sdl3::sys::SDL_HasClipboardText;
 use sdl3::sys::zeros;
-use sdl3::sys::read_mem;
 use sdl3::sys::take_c_string;
 use sdl3::sys::i32_at;
 use sdl3::sys::f32_at;
@@ -103,10 +102,10 @@ impl Keyboard {
         let c = zeros(4);
         let p = SDL_GetKeyboardState(c);
         let n = i32_at(c, 0);
-        if p == 0 || scancode < 0 || scancode >= n {
+        if p.is_null() || scancode < 0 || scancode >= n {
             return false;
         }
-        return read_mem(p + scancode, 1)[0] != (0 as byte);
+        return p.at(scancode).read() != 0;
     }
 
     /// The `KMOD_*` bits held now.
