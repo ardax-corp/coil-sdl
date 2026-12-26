@@ -1,6 +1,6 @@
 use tests::assert;
 use sdl::{init, quit, create, use_dummy};
-use simd::{features, backend_name, mandel_checksum, mandel_fill_ns, present_mandel, mode_scalar, mode_auto};
+use sdl_simd::{features, backend_name, mandel_checksum, mandel_fill_ns, present_mandel, mode_scalar, mode_auto};
 
 fn must_unit(Result r) {
     match r {

@@ -1,8 +1,8 @@
-# SIMD kernels (`use simd::{…}`)
+# SIMD kernels (`use sdl_simd::{…}`)
 
 Package-native Mandelbrot fill, same `libsdl` / `dload("sdl")` as present/blit. Not coil-lang HostInvoke. Not P5 Cranelift.
 
-Native sources live in `native/simd/`. Coil wrappers are `src/simd.coil`.
+Native sources live in `native/simd/`. Coil wrappers are `src/sdl_simd.coil` (the module is `sdl_simd`: `simd` is coil's built-in SIMD module).
 
 ## Modes
 
@@ -18,7 +18,7 @@ View/color match `examples/mandelbrot.coil` (`zoom = 1 + view/100`, 24-iter-styl
 ## Coil API
 
 ```coil
-use simd::{backend_name, mode_auto, mode_scalar, mandel_checksum, mandel_fill_ns, present_mandel};
+use sdl_simd::{backend_name, mode_auto, mode_scalar, mandel_checksum, mandel_fill_ns, present_mandel};
 
 backend_name();
 mandel_checksum(w, h, view, max_iter, mode)?;

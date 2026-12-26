@@ -13,7 +13,7 @@ A separate **Vulkan WSI** path (`create_vulkan`, instance extensions, `VkSurface
 
 ## Status
 
-v1 — init, window, poll (`Quit` / keys / mouse / `Other` / empty `None`), clear/present, `present_rgba`, thin Vulkan WSI hooks, plus package-native SIMD Mandelbrot (`use simd::{…}`).
+v1 — init, window, poll (`Quit` / keys / mouse / `Other` / empty `None`), clear/present, `present_rgba`, thin Vulkan WSI hooks, plus package-native SIMD Mandelbrot (`use sdl_simd::{…}`).
 
 ## Requirements
 
@@ -91,7 +91,7 @@ coil --allow-env --allow-dload sdl --dload-trusted sdl --ffi-search-path native 
 
 ### SIMD Mandelbrot (package-native)
 
-Tiled f32 kernels in `native/simd/`, Coil surface `use simd::{…}` on the same `dload("sdl")`. `mode_auto()` picks AVX2 / SSE2 / NEON at runtime. `examples/mandelbrot.coil` stays the Coil/CPU scalar blit path; `examples/simd_mandel.coil` fills in native code. `make bench` is the C throughput comparison. `examples/simd_bench.coil` times native scalar vs SIMD (`mandel_fill_ns`); it does not run a nested Coil scalar fill (that path wedged debug `coil` under CI).
+Tiled f32 kernels in `native/simd/`, Coil surface `use sdl_simd::{…}` on the same `dload("sdl")`. `mode_auto()` picks AVX2 / SSE2 / NEON at runtime. `examples/mandelbrot.coil` stays the Coil/CPU scalar blit path; `examples/simd_mandel.coil` fills in native code. `make bench` is the C throughput comparison. `examples/simd_bench.coil` times native scalar vs SIMD (`mandel_fill_ns`); it does not run a nested Coil scalar fill (that path wedged debug `coil` under CI).
 
 ```bash
 make bench
@@ -134,7 +134,7 @@ COIL_SDL_WIDTH=640 COIL_SDL_HEIGHT=480 COIL_SDL_FRAMES=240 \
 | `window.set_title` | `SDL_SetWindowTitle` |
 | `window.set_vsync` | present interval when supported |
 | `ticks_ms` | `SDL_GetTicks` (`clock::mono_nanos` preferred for FPS) |
-| `simd.present_mandel` / `mandel_fill_ns` | native tiled Mandelbrot (scalar or SIMD) |
+| `sdl_simd.present_mandel` / `mandel_fill_ns` | native tiled Mandelbrot (scalar or SIMD) |
 
 See [docs/api.md](docs/api.md), [docs/simd.md](docs/simd.md), and [docs/consume.md](docs/consume.md).
 
